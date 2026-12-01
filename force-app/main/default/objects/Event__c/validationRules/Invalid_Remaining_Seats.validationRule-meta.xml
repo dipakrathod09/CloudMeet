@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Invalid_Remaining_Seats</fullName>
+    <active>true</active>
+    <errorConditionFormula>OR(
+    ISBLANK(Remaining_Seats__c),
+    Remaining_Seats__c &lt; 0,
+    Remaining_Seats__c &gt; Max_Seats__c
+)</errorConditionFormula>
+    <errorDisplayField>Remaining_Seats__c</errorDisplayField>
+    <errorMessage>Remaining seats must be between zero and maximum seats.</errorMessage>
+</ValidationRule>

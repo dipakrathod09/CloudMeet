@@ -1,0 +1,304 @@
+
+<template>
+    <section class="wizard">
+
+        <!-- Header -->
+        <header class="wizard-header">
+            <span class="eyebrow">EVENT REGISTRATION</span>
+            <h1>Reserve Your Seat</h1>
+            <p>Learn, connect and grow with our upcoming events.</p>
+        </header>
+
+        <!-- Progress Indicator -->
+        <template lwc:if={showForm}>
+            <div class="progress">
+                <lightning-progress-indicator
+                    current-step={currentStep}
+                    type="base">
+
+                    <lightning-progress-step label="Personal"     value="1"></lightning-progress-step>
+                    <lightning-progress-step label="Professional" value="2"></lightning-progress-step>
+                    <lightning-progress-step label="Event"        value="3"></lightning-progress-step>
+
+                </lightning-progress-indicator>
+            </div>
+        </template>
+
+        <main class="wizard-body">
+
+            <!-- Loading Spinner (full-page overlay while submitting) -->
+            <template lwc:if={isSubmitting}>
+                <lightning-spinner
+                    alternative-text="Processing registration"
+                    size="medium">
+                </lightning-spinner>
+            </template>
+
+            <!-- Status / Error Message -->
+            <template lwc:if={message}>
+                <div class={messageClass} role="alert">
+                    {message}
+                </div>
+            </template>
+
+            <!-- ─── STEP 1: PERSONAL ─── -->
+            <template lwc:if={isStepOne}>
+
+                <h2>Personal Information</h2>
+                <p class="subtitle">
+                    Fields marked <span class="req-star">*</span> are required.
+                    Phone is optional.
+                </p>
+
+                <div class="form-grid">
+
+                    <lightning-input
+                        label="First Name"
+                        data-field="firstName"
+                        value={form.firstName}
+                        maxlength="40"
+                        autocomplete="given-name"
+                        onchange={handleInput}
+                        required>
+                    </lightning-input>
+
+                    <lightning-input
+                        label="Last Name"
+                        data-field="lastName"
+                        value={form.lastName}
+                        maxlength="80"
+                        autocomplete="family-name"
+                        onchange={handleInput}
+                        required>
+                    </lightning-input>
+
+                    <lightning-input
+                        type="email"
+                        label="Email Address"
+                        data-field="email"
+                        value={form.email}
+                        maxlength="80"
+                        autocomplete="email"
+                        placeholder="you@example.com"
+                        onchange={handleInput}
+                        required>
+                    </lightning-input>
+
+                    <lightning-input
+                        type="tel"
+                        label="Phone Number (optional)"
+                        data-field="phone"
+                        value={form.phone}
+                        maxlength="40"
+                        autocomplete="tel"
+                        placeholder="+91 98765 43210"
+                        onchange={handleInput}>
+                    </lightning-input>
+
+                </div>
+
+            </template>
+
+            <!-- ─── STEP 2: PROFESSIONAL ─── -->
+            <template lwc:if={isStepTwo}>
+
+                <h2>Professional Background</h2>
+                <p class="subtitle">
+                    Help us personalise your experience.
+                    Company / College is optional.
+                </p>
+
+                <div class="form-grid">
+
+                    <lightning-combobox
+                        label="Job Title / Role"
+                        data-field="jobTitle"
+                        value={form.jobTitle}
+                        options={jobTitleOptions}
+                        placeholder="Select your role…"
+                        onchange={handleInput}
+                        required>
+                    </lightning-combobox>
+
+                    <lightning-combobox
+                        label="Highest Qualification"
+                        data-field="qualification"
+                        value={form.qualification}
+                        options={qualificationOptions}
+                        placeholder="Select qualification…"
+                        onchange={handleInput}
+                        required>
+                    </lightning-combobox>
+
+                    <lightning-input
+                        label="Company / College (optional)"
+                        data-field="company"
+                        value={form.company}
+                        maxlength="255"
+                        placeholder="e.g. Acme Corp, GTU"
+                        onchange={handleInput}>
+                    </lightning-input>
+
+                    <lightning-combobox
+                        label="Years of Experience"
+                        data-field="yearsOfExperience"
+                        value={form.yearsOfExperience}
+                        options={experienceOptions}
+                        placeholder="Select range…"
+                        onchange={handleInput}
+                        required>
+                    </lightning-combobox>
+
+                </div>
+
+            </template>
+
+            <!-- ─── STEP 3: EVENT SELECTION ─── -->
+            <template lwc:if={showEvents}>
+
+                <h2>Upcoming Events</h2>
+                <p class="subtitle">
+                    Select an event and click <strong>Confirm Registration</strong>.
+                </p>
+
+                <template lwc:if={isLoadingEvents}>
+                    <div class="loading-row">
+                        <lightning-spinner size="small" alternative-text="Loading events"></lightning-spinner>
+                        <span>Loading events&hellip;</span>
+                    </div>
+                </template>
+
+                <template lwc:if={eventError}>
+                    <div class="message error" role="alert">
+                        Unable to load events. Please refresh and try again.
+                    </div>
+                </template>
+
+                <template lwc:if={hasEvents}>
+                    <div class="event-list">
+                        <template for:each={displayEvents} for:item="event">
+
+                            <button
+                                key={event.Id}
+                                type="button"
+                                class={event.cardClass}
+                                data-id={event.Id}
+                                disabled={event.disabled}
+                                aria-pressed={event.selected}
+                                onclick={handleEventSelect}>
+
+                                <div class="event-content">
+                                    <div class="event-top">
+                                        <h3>{event.Name}</h3>
+                                        <span class={event.statusClass}>{event.statusLabel}</span>
+                                    </div>
+                                    <p class="event-date">
+                                        <lightning-formatted-date-time
+                                            value={event.Start_DateTime__c}
+                                            year="numeric"
+                                            month="long"
+                                            day="2-digit"
+                                            hour="2-digit"
+                                            minute="2-digit"
+                                            time-zone="Asia/Kolkata">
+                                        </lightning-formatted-date-time>
+                                        &nbsp;IST
+                                    </p>
+                                    <template lwc:if={event.selected}>
+                                        <span class="selected-badge">&#10003;&nbsp;Selected</span>
+                                    </template>
+                                    <template lwc:if={event.alreadyRegistered}>
+                                        <span class="registered-badge">&#10003;&nbsp;You are registered</span>
+                                    </template>
+                                </div>
+
+                            </button>
+
+                        </template>
+                    </div>
+                </template>
+
+                <template lwc:if={showEmptyEvents}>
+                    <div class="notice">
+                        No upcoming events are currently available.
+                    </div>
+                </template>
+
+                <!-- VIP notice -->
+                <template lwc:if={isVIPRequest}>
+                    <div class="notice vip-notice">
+                        &#9733;&nbsp;Regular seats are fully booked.
+                        Your <strong>VIP Request</strong> will be reviewed by the event organiser,
+                        who will notify you by email.
+                    </div>
+                </template>
+
+                <!-- Waitlist notice for full events without VIP -->
+                <template lwc:if={isWaitlistRequest}>
+                    <div class="notice waitlist-notice">
+                        &#128276;&nbsp;This event is currently full. Submit your details to
+                        <strong>join our future events list</strong> so we can reach out when new events open.
+                    </div>
+                </template>
+
+                <!-- inline validation if user hits Submit without picking an event -->
+                <template lwc:if={showNoEventWarning}>
+                    <div class="message error" role="alert">
+                        Please select an event before continuing.
+                    </div>
+                </template>
+
+            </template>
+
+            <!-- ─── SUCCESS ─── -->
+            <template lwc:if={isComplete}>
+                <div class="success-screen">
+                    <lightning-icon
+                        icon-name={resultIcon}
+                        alternative-text="Registration result"
+                        size="large">
+                    </lightning-icon>
+                    <h2>{resultTitle}</h2>
+                    <p>{resultDescription}</p>
+                    <lightning-button
+                        label="Register for Another Event"
+                        variant="brand"
+                        onclick={resetForm}>
+                    </lightning-button>
+                </div>
+            </template>
+
+        </main>
+
+        <!-- Navigation -->
+        <template lwc:if={showForm}>
+            <footer class="wizard-footer">
+
+                <lightning-button
+                    label="Back"
+                    onclick={handleBack}
+                    disabled={disableBack}>
+                </lightning-button>
+
+                <template lwc:if={isStepThree}>
+                    <lightning-button
+                        label={submitLabel}
+                        variant="brand"
+                        onclick={handleSubmit}
+                        disabled={isSubmitting}>
+                    </lightning-button>
+                </template>
+
+                <template lwc:else>
+                    <lightning-button
+                        label="Next →"
+                        variant="brand"
+                        onclick={handleNext}>
+                    </lightning-button>
+                </template>
+
+            </footer>
+        </template>
+
+    </section>
+</template>

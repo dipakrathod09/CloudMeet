@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ReportFolder xmlns="http://soap.sforce.com/2006/04/metadata">
+    <folderShares>
+        <accessLevel>Manage</accessLevel>
+        <sharedTo>workevoqdipak@playful-bear-1u1sup.com</sharedTo>
+        <sharedToType>User</sharedToType>
+    </folderShares>
+    <folderShares>
+        <accessLevel>Manage</accessLevel>
+        <sharedTo>Event_Organizer</sharedTo>
+        <sharedToType>Role</sharedToType>
+    </folderShares>
+    <name>Event Management Reports</name>
+</ReportFolder>
