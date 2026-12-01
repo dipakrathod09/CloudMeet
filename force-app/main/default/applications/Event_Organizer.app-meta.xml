@@ -15,12 +15,14 @@
     <navType>Standard</navType>
     <tabs>standard-home</tabs>
     <tabs>Event_Registration</tabs>
-    <tabs>Event__c</tabs>
-    <tabs>Registration__c</tabs>
+    <tabs>standard-Product2</tabs>
+    <tabs>standard-Opportunity</tabs>
     <tabs>standard-Lead</tabs>
     <tabs>standard-Contact</tabs>
     <tabs>standard-Account</tabs>
-    <tabs>standard-Opportunity</tabs>
+    <tabs>standard-Campaign</tabs>
+    <tabs>Event__c</tabs>
+    <tabs>Registration__c</tabs>
     <tabs>standard-report</tabs>
     <tabs>standard-Dashboard</tabs>
     <tabs>standard-ProcessInstanceWorkitem</tabs>

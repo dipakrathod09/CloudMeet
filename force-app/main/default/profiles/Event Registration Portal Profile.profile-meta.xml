@@ -5,5 +5,19 @@
         <enabled>true</enabled>
     </classAccesses>
     <custom>true</custom>
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>Product2</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <recordTypeVisibilities>
+        <default>true</default>
+        <recordType>Product2.Event</recordType>
+        <visible>true</visible>
+    </recordTypeVisibilities>
     <userLicense>Guest User License</userLicense>
 </Profile>

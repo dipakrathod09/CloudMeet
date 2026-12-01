@@ -427,5 +427,8 @@ private class RegistrationHandlerTest {
             RegistrationHandler.consumesSeat(null),
             'Null status must not consume a regular seat.'
         );
+
+        RegistrationHandler.submitVIPApprovalRequests(null);
+        RegistrationHandler.submitVIPApprovalRequests(new List<Id>());
     }
 }

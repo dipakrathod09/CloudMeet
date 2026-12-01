@@ -1,7 +1,8 @@
 public without sharing class PublicRegistrationService {
 
-    private static final String OPEN_STAGE = 'Prospecting';
-    private static final String WON_STAGE = 'Closed Won';
+    private static final String CONFIRMED_STAGE = 'Confirmed';
+    private static final String PENDING_STAGE = 'Pending Approval';
+    private static final String APPROVED_STAGE = 'Approved';
     private static final String LOST_STAGE = 'Closed Lost';
     @TestVisible
     private static final String WAITLIST_LEAD_SOURCE = 'Event Waitlist';
@@ -14,6 +15,80 @@ public without sharing class PublicRegistrationService {
     @TestVisible
     private static final String OUTREACH_CAMPAIGN_NAME = 'Future Event Outreach';
     private static final String OPEN_LEAD_STATUS = 'Open - Not Contacted';
+    private static final Set<String> ACTIVE_BOOKING_STAGES = new Set<String>{
+        CONFIRMED_STAGE,
+        PENDING_STAGE,
+        APPROVED_STAGE
+    };
+
+
+    // ==========================================
+    // 0. RECORD TYPE & PRICEBOOK HELPERS
+    // ==========================================
+
+    public static Id getEventProductRecordTypeId() {
+        Map<String, Schema.RecordTypeInfo> infos =
+            Schema.SObjectType.Product2.getRecordTypeInfosByDeveloperName();
+        return infos.containsKey('Event') ? infos.get('Event').getRecordTypeId() : null;
+    }
+
+    public static Id getEventRegistrationRecordTypeId() {
+        Map<String, Schema.RecordTypeInfo> infos =
+            Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName();
+        return infos.containsKey('Event_Registration')
+            ? infos.get('Event_Registration').getRecordTypeId()
+            : null;
+    }
+
+    public static PricebookEntry ensureStandardPricebookEntry(Id productId) {
+        Id stdPbId = getStandardPricebookIdSafe();
+        if (stdPbId == null) {
+            return null;
+        }
+
+        List<PricebookEntry> entries = [
+            SELECT Id, Pricebook2Id, UnitPrice
+            FROM PricebookEntry
+            WHERE Product2Id = :productId
+              AND Pricebook2Id = :stdPbId
+              AND IsActive = TRUE
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        if (!entries.isEmpty()) {
+            return entries[0];
+        }
+
+        PricebookEntry pbe = new PricebookEntry(
+            Pricebook2Id = stdPbId,
+            Product2Id = productId,
+            UnitPrice = 0,
+            IsActive = true
+        );
+        insert as system pbe;
+        return pbe;
+    }
+
+    private static Id getStandardPricebookIdSafe() {
+        if (Test.isRunningTest()) {
+            return Test.getStandardPricebookId();
+        }
+        List<Pricebook2> stdPbs = [
+            SELECT Id, IsActive
+            FROM Pricebook2
+            WHERE IsStandard = TRUE
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        if (stdPbs.isEmpty()) {
+            return null;
+        }
+        if (!stdPbs[0].IsActive) {
+            stdPbs[0].IsActive = true;
+            update as system stdPbs[0];
+        }
+        return stdPbs[0].Id;
+    }
 
 
     // ==========================================
@@ -21,10 +96,10 @@ public without sharing class PublicRegistrationService {
     // ==========================================
 
     @AuraEnabled(cacheable=true)
-    public static List<Event__c> getOpenEvents() {
-
+    public static List<Product2> getOpenEvents() {
         Datetime startTime = System.now();
-        Datetime endTime   = startTime.addMonths(4);
+        Datetime endTime = startTime.addMonths(4);
+        Id eventRtId = getEventProductRecordTypeId();
 
         return [
             SELECT Id,
@@ -32,8 +107,9 @@ public without sharing class PublicRegistrationService {
                    Start_DateTime__c,
                    Remaining_Seats__c,
                    Allow_Special_Requests__c
-            FROM Event__c
-            WHERE Published__c = TRUE
+            FROM Product2
+            WHERE RecordTypeId = :eventRtId
+              AND Published__c = TRUE
               AND Start_DateTime__c >= :startTime
               AND Start_DateTime__c <= :endTime
             WITH SYSTEM_MODE
@@ -49,14 +125,12 @@ public without sharing class PublicRegistrationService {
 
     @AuraEnabled
     public static List<Id> getRegisteredEventIds(String email) {
-
         if (String.isBlank(email)) {
             return new List<Id>();
         }
 
         String normalizedEmail = email.trim().toLowerCase();
 
-        // Find contacts matching this email (system mode — guest can't query)
         List<Contact> contacts = [
             SELECT Id
             FROM Contact
@@ -69,20 +143,20 @@ public without sharing class PublicRegistrationService {
             return new List<Id>();
         }
 
-        // Return event IDs with active registrations for this contact
-        List<Registration__c> regs = [
-            SELECT Event__c
-            FROM Registration__c
-            WHERE Contact__c IN :contacts
-              AND Status__c IN ('Confirmed', 'Pending Approval', 'Approved')
+        List<Opportunity> bookedOpps = [
+            SELECT Event_Product__c
+            FROM Opportunity
+            WHERE Attendee__c IN :contacts
+              AND Event_Product__c != NULL
+              AND StageName IN :ACTIVE_BOOKING_STAGES
             WITH SYSTEM_MODE
         ];
 
-        List<Id> eventIds = new List<Id>();
-        for (Registration__c r : regs) {
-            eventIds.add(r.Event__c);
+        List<Id> productIds = new List<Id>();
+        for (Opportunity opp : bookedOpps) {
+            productIds.add(opp.Event_Product__c);
         }
-        return eventIds;
+        return productIds;
     }
 
 
@@ -91,38 +165,29 @@ public without sharing class PublicRegistrationService {
     // ==========================================
 
     public static String register(Map<String, Object> data) {
-
         if (UserInfo.getUserType() != 'Guest') {
-            throw new AuraHandledException(
-                'Invalid registration request.'
-            );
+            throw new AuraHandledException('Invalid registration request.');
         }
 
         Savepoint sp = Database.setSavepoint();
 
         try {
-
             String email = getText(data, 'email').toLowerCase();
-
-            Id eventId = Id.valueOf(
-                getText(data, 'eventId')
-            );
+            Id productId = Id.valueOf(getText(data, 'eventId'));
+            Id eventRtId = getEventProductRecordTypeId();
 
             Datetime nowTime = System.now();
             Datetime endTime = nowTime.addMonths(4);
 
-
-            // Verify guest profile read access and published event availability.
-            if (!Schema.sObjectType.Event__c.isAccessible()) {
-                throw new AuraHandledException(
-                    'This event is not available.'
-                );
+            if (!Schema.sObjectType.Product2.isAccessible()) {
+                throw new AuraHandledException('This event is not available.');
             }
 
-            List<Event__c> visibleEvents = [
+            List<Product2> visibleProducts = [
                 SELECT Id
-                FROM Event__c
-                WHERE Id = :eventId
+                FROM Product2
+                WHERE Id = :productId
+                  AND RecordTypeId = :eventRtId
                   AND Published__c = TRUE
                   AND Start_DateTime__c >= :nowTime
                   AND Start_DateTime__c <= :endTime
@@ -130,66 +195,47 @@ public without sharing class PublicRegistrationService {
                 LIMIT 1
             ];
 
-            if (visibleEvents.isEmpty()) {
-                throw new AuraHandledException(
-                    'This event is not available.'
-                );
+            if (visibleProducts.isEmpty()) {
+                throw new AuraHandledException('This event is not available.');
             }
 
-
-            // Lock the Event record.
-
-            List<Event__c> events = [
+            List<Product2> products = [
                 SELECT Id,
                        Name,
-                       OwnerId,
+                       CreatedById,
+                       RecordTypeId,
                        Published__c,
                        Start_DateTime__c,
                        Remaining_Seats__c,
                        Allow_Special_Requests__c
-                FROM Event__c
-                WHERE Id = :eventId
+                FROM Product2
+                WHERE Id = :productId
                 WITH SYSTEM_MODE
                 FOR UPDATE
             ];
 
-            if (events.isEmpty()) {
-                throw new AuraHandledException(
-                    'This event is not available.'
-                );
+            if (products.isEmpty()) {
+                throw new AuraHandledException('This event is not available.');
             }
 
-            Event__c selectedEvent = events[0];
-
-
-            // Revalidate after obtaining the lock.
+            Product2 selectedProduct = products[0];
 
             if (
-                !selectedEvent.Published__c ||
-                selectedEvent.Start_DateTime__c == null ||
-                selectedEvent.Start_DateTime__c < nowTime ||
-                selectedEvent.Start_DateTime__c > endTime ||
-                selectedEvent.Remaining_Seats__c == null
+                selectedProduct.RecordTypeId != eventRtId ||
+                !selectedProduct.Published__c ||
+                selectedProduct.Start_DateTime__c == null ||
+                selectedProduct.Start_DateTime__c < nowTime ||
+                selectedProduct.Start_DateTime__c > endTime ||
+                selectedProduct.Remaining_Seats__c == null
             ) {
-
-                throw new AuraHandledException(
-                    'This event is not available.'
-                );
+                throw new AuraHandledException('This event is not available.');
             }
 
-
-            // Identify an active internal record owner capable of owning Leads/Opportunities.
-            // Fall back to an active Event Organizer or System Administrator if the Event owner was deactivated.
-            Id ownerId = resolveInternalOwnerId(selectedEvent.OwnerId);
-
+            Id ownerId = resolveInternalOwnerId(selectedProduct.CreatedById);
             if (ownerId == null) {
-                throw new AuraHandledException(
-                    'Registration is currently unavailable.'
-                );
+                throw new AuraHandledException('Registration is currently unavailable.');
             }
 
-
-            // Check existing Contact and active Registration before converting any Lead.
             List<Contact> matchedContacts = [
                 SELECT Id, AccountId
                 FROM Contact
@@ -198,163 +244,177 @@ public without sharing class PublicRegistrationService {
                 LIMIT 2
             ];
 
-            // Ambiguous identity requires internal review.
             if (matchedContacts.size() > 1) {
                 return 'REQUEST_RECEIVED';
             }
 
-            Contact existingContact = matchedContacts.isEmpty()
-                ? null
-                : matchedContacts[0];
+            Contact existingContact = matchedContacts.isEmpty() ? null : matchedContacts[0];
 
-            // Prevent duplicate active registrations.
             if (existingContact != null) {
-                List<Registration__c> existing = [
+                List<Opportunity> existing = [
                     SELECT Id
-                    FROM Registration__c
-                    WHERE Event__c = :eventId
-                      AND Contact__c = :existingContact.Id
-                      AND Status__c IN (
-                          'Confirmed',
-                          'Pending Approval',
-                          'Approved'
-                      )
+                    FROM Opportunity
+                    WHERE Event_Product__c = :productId
+                      AND Attendee__c = :existingContact.Id
+                      AND StageName IN :ACTIVE_BOOKING_STAGES
                     WITH SYSTEM_MODE
                     LIMIT 1
                 ];
-
                 if (!existing.isEmpty()) {
                     return 'REQUEST_RECEIVED';
                 }
             }
 
-            // Full event without VIP option: capture new visitor as unconverted Lead,
-            // or add existing Contact to the outreach Campaign + Closed Lost Opportunity.
             if (
-                selectedEvent.Remaining_Seats__c <= 0 &&
-                !selectedEvent.Allow_Special_Requests__c
+                selectedProduct.Remaining_Seats__c <= 0 &&
+                !selectedProduct.Allow_Special_Requests__c
             ) {
                 return processFullEventWaitlist(
                     data,
                     existingContact,
-                    selectedEvent,
+                    selectedProduct,
                     ownerId,
                     true
                 );
             }
 
-            // Find or create the attendee.
             Contact attendee = existingContact != null
                 ? existingContact
                 : findOrCreateContact(data, email, ownerId);
 
-            // Avoid revealing existing non-waitlist CRM records.
             if (attendee == null) {
                 return 'REQUEST_RECEIVED';
             }
 
-            // Determine registration outcome.
-            String registrationStatus;
-            String opportunityStage;
+            String bookingStage = selectedProduct.Remaining_Seats__c > 0
+                ? CONFIRMED_STAGE
+                : PENDING_STAGE;
 
-            if (selectedEvent.Remaining_Seats__c > 0) {
-                registrationStatus = 'Confirmed';
-                opportunityStage = WON_STAGE;
-            } else {
-                registrationStatus = 'Pending Approval';
-                opportunityStage = OPEN_STAGE;
-            }
-
-            // Capture the event interest.
-            Opportunity opportunity = buildOpportunity(
+            Opportunity opp = createEventBooking(
                 data,
-                selectedEvent,
+                selectedProduct,
                 attendee,
                 ownerId,
-                opportunityStage
+                bookingStage,
+                true
             );
 
-            insert as system opportunity;
-
-            // Create an eligible registration.
-            Registration__c registration = new Registration__c(
-                Event__c = selectedEvent.Id,
-                Contact__c = attendee.Id,
-                Opportunity__c = opportunity.Id,
-                Status__c = registrationStatus
-            );
-
-            insert as system registration;
-
-            // Send confirmation email directly from Apex for Confirmed registrations.
-            if (registrationStatus == 'Confirmed') {
+            if (bookingStage == CONFIRMED_STAGE) {
                 sendConfirmationEmail(
-                    registration.Id,
+                    opp.Id,
                     email,
                     getText(data, 'firstName'),
-                    selectedEvent
+                    selectedProduct
                 );
             }
 
             return 'REQUEST_RECEIVED';
 
         } catch (AuraHandledException ex) {
-
             Database.rollback(sp);
             throw ex;
-
         } catch (Exception ex) {
-
             Database.rollback(sp);
-
-            System.debug(
-                LoggingLevel.ERROR,
-                ex.getTypeName()
-            );
-
+            System.debug(LoggingLevel.ERROR, ex.getTypeName() + ': ' + ex.getMessage());
             throw new AuraHandledException(
-                'Registration could not be processed. ' +
-                'Please contact the event administrator.'
+                'Registration could not be processed. Please contact the event administrator.'
             );
         }
     }
 
 
     // ==========================================
-    // 3. SHARED CONFIRMATION EMAIL & OWNER HELPERS
+    // 4. SHARED BOOKING, EMAIL & WAITLIST HELPERS
     // ==========================================
 
     /**
-     * Sends a confirmation email for a newly Confirmed registration.
-     * Shared by both PublicRegistrationService (Guest) and EventController (Internal).
+     * Inserts the Event Registration Opportunity along with its standard
+     * OpportunityLineItem (from Standard Pricebook) and OpportunityContactRole.
      */
+    public static Opportunity createEventBooking(
+        Map<String, Object> data,
+        Product2 selectedProduct,
+        Contact attendee,
+        Id ownerId,
+        String stageName,
+        Boolean isGuest
+    ) {
+        PricebookEntry pbe = ensureStandardPricebookEntry(selectedProduct.Id);
+        Id eventRegRtId = getEventRegistrationRecordTypeId();
+
+        String expStr = getText(data, 'yearsOfExperience');
+        Opportunity opp = new Opportunity(
+            Name = ('Event Interest - ' + selectedProduct.Name).left(120),
+            AccountId = attendee.AccountId,
+            Attendee__c = attendee.Id,
+            Event_Product__c = selectedProduct.Id,
+            StageName = stageName,
+            CloseDate = Date.today(),
+            Submitted_Company__c = getText(data, 'company'),
+            Submitted_Job_Title__c = getText(data, 'jobTitle'),
+            Qualification__c = getText(data, 'qualification'),
+            Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr)
+        );
+        if (eventRegRtId != null) {
+            opp.RecordTypeId = eventRegRtId;
+        }
+        if (pbe != null) {
+            opp.Pricebook2Id = pbe.Pricebook2Id;
+        }
+        if (ownerId != null) {
+            opp.OwnerId = ownerId;
+        }
+
+        Database.insert(opp, isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE);
+
+        if (pbe != null) {
+            OpportunityLineItem oli = new OpportunityLineItem(
+                OpportunityId = opp.Id,
+                PricebookEntryId = pbe.Id,
+                Quantity = 1,
+                UnitPrice = pbe.UnitPrice
+            );
+            Database.insert(oli, AccessLevel.SYSTEM_MODE);
+        }
+
+        OpportunityContactRole ocr = new OpportunityContactRole(
+            OpportunityId = opp.Id,
+            ContactId = attendee.Id,
+            Role = 'Attendee',
+            IsPrimary = true
+        );
+        Database.insert(ocr, AccessLevel.SYSTEM_MODE);
+
+        return opp;
+    }
+
+
     public static void sendConfirmationEmail(
-        Id registrationId,
+        Id opportunityId,
         String recipientEmail,
         String firstName,
-        Event__c ev
+        Product2 eventProduct
     ) {
-        if (String.isBlank(recipientEmail) || ev == null) {
+        if (String.isBlank(recipientEmail) || eventProduct == null) {
             return;
         }
 
         try {
-            // Query AutoNumber Name after insert so Booking Reference is populated.
             String bookingRef = '';
-            if (registrationId != null) {
-                List<Registration__c> savedRegs = [
-                    SELECT Name
-                    FROM Registration__c
-                    WHERE Id = :registrationId
+            if (opportunityId != null) {
+                List<Opportunity> savedOpps = [
+                    SELECT Booking_Reference__c
+                    FROM Opportunity
+                    WHERE Id = :opportunityId
                     WITH SYSTEM_MODE
                     LIMIT 1
                 ];
-                if (!savedRegs.isEmpty() && String.isNotBlank(savedRegs[0].Name)) {
-                    bookingRef = savedRegs[0].Name;
+                if (!savedOpps.isEmpty() && String.isNotBlank(savedOpps[0].Booking_Reference__c)) {
+                    bookingRef = savedOpps[0].Booking_Reference__c;
                 }
             }
             if (String.isBlank(bookingRef)) {
-                bookingRef = String.valueOf(registrationId);
+                bookingRef = String.valueOf(opportunityId);
             }
 
             List<OrgWideEmailAddress> owes = [
@@ -366,14 +426,13 @@ public without sharing class PublicRegistrationService {
             ];
 
             String greeting = String.isBlank(firstName) ? 'there' : firstName;
-
-            String eventDate = ev.Start_DateTime__c != null
-                ? ev.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
+            String eventDate = eventProduct.Start_DateTime__c != null
+                ? eventProduct.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
                 : 'TBC';
 
             String body =
                 'Hi ' + greeting + ',\n\n' +
-                'Great news! Your seat for ' + ev.Name + ' is officially confirmed.\n\n' +
+                'Great news! Your seat for ' + eventProduct.Name + ' is officially confirmed.\n\n' +
                 'Date and Time: ' + eventDate + '\n' +
                 'Booking Reference: ' + bookingRef + '\n\n' +
                 'Please show this email at the entrance for a smooth check-in.\n\n' +
@@ -381,9 +440,7 @@ public without sharing class PublicRegistrationService {
                 'Warm regards,\n' +
                 'The Events Team';
 
-            Messaging.SingleEmailMessage mail =
-                new Messaging.SingleEmailMessage();
-
+            Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
             mail.setToAddresses(new List<String>{ recipientEmail });
             mail.setSubject('You\'re confirmed for the event! \uD83C\uDF89');
             mail.setPlainTextBody(body);
@@ -394,7 +451,7 @@ public without sharing class PublicRegistrationService {
 
             Messaging.SendEmailResult[] results = Messaging.sendEmail(
                 new List<Messaging.SingleEmailMessage>{ mail },
-                false   // allOrNothing = false: don't throw on delivery failure
+                false
             );
 
             for (Messaging.SendEmailResult res : results) {
@@ -407,9 +464,7 @@ public without sharing class PublicRegistrationService {
                     }
                 }
             }
-
         } catch (Exception ex) {
-            // Email failure must never roll back the registration.
             System.debug(
                 LoggingLevel.ERROR,
                 'Confirmation email failed: ' + ex.getMessage()
@@ -463,45 +518,10 @@ public without sharing class PublicRegistrationService {
     }
 
 
-    /**
-     * Builds an Event Interest Opportunity consistently for both guest and internal registrations.
-     */
-    public static Opportunity buildOpportunity(
-        Map<String, Object> data,
-        Event__c selectedEvent,
-        Contact attendee,
-        Id ownerId,
-        String stageName
-    ) {
-        String expStr = getText(data, 'yearsOfExperience');
-        Opportunity opp = new Opportunity(
-            Name = ('Event Interest - ' + selectedEvent.Name).left(120),
-            AccountId = attendee.AccountId,
-            Event__c = selectedEvent.Id,
-            Attendee__c = attendee.Id,
-            StageName = stageName,
-            CloseDate = Date.today(),
-            Submitted_Company__c = getText(data, 'company'),
-            Submitted_Job_Title__c = getText(data, 'jobTitle'),
-            Qualification__c = getText(data, 'qualification'),
-            Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr)
-        );
-        if (ownerId != null) {
-            opp.OwnerId = ownerId;
-        }
-        return opp;
-    }
-
-
-    /**
-     * Hybrid waitlist handler when an event is full and VIP requests are disabled:
-     * - New visitors become/update an unconverted Lead (LeadSource = 'Event Waitlist').
-     * - Existing Contacts record a Closed Lost Opportunity (once per Event) and join the outreach Campaign.
-     */
     public static String processFullEventWaitlist(
         Map<String, Object> data,
         Contact existingContact,
-        Event__c selectedEvent,
+        Product2 selectedProduct,
         Id ownerId,
         Boolean isGuest
     ) {
@@ -511,28 +531,25 @@ public without sharing class PublicRegistrationService {
             List<Opportunity> existingClosedOpps = [
                 SELECT Id
                 FROM Opportunity
-                WHERE Event__c = :selectedEvent.Id
+                WHERE Event_Product__c = :selectedProduct.Id
                   AND Attendee__c = :existingContact.Id
                   AND StageName = :LOST_STAGE
                 WITH SYSTEM_MODE
                 LIMIT 1
             ];
             if (existingClosedOpps.isEmpty()) {
-                Opportunity opp = buildOpportunity(
+                createEventBooking(
                     data,
-                    selectedEvent,
+                    selectedProduct,
                     existingContact,
                     ownerId,
-                    LOST_STAGE
-                );
-                Database.insert(
-                    opp,
-                    isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
+                    LOST_STAGE,
+                    isGuest
                 );
             }
             addContactsToOutreachCampaign(new Set<Id>{ existingContact.Id });
         } else {
-            upsertWaitlistLead(data, email, selectedEvent, ownerId, isGuest);
+            upsertWaitlistLead(data, email, selectedProduct, ownerId, isGuest);
         }
 
         return isGuest ? 'REQUEST_RECEIVED' : 'WAITLIST_ADDED';
@@ -572,13 +589,13 @@ public without sharing class PublicRegistrationService {
     private static void upsertWaitlistLead(
         Map<String, Object> data,
         String email,
-        Event__c selectedEvent,
+        Product2 selectedProduct,
         Id ownerId,
         Boolean isGuest
     ) {
         String note = buildOutreachNote(
             'Waitlist event',
-            selectedEvent.Name,
+            selectedProduct.Name,
             getText(data, 'qualification'),
             getText(data, 'yearsOfExperience')
         );
@@ -594,14 +611,13 @@ public without sharing class PublicRegistrationService {
 
         if (!existingLeads.isEmpty()) {
             Lead existingLead = existingLeads[0];
-            // Protect pre-existing external Leads from anonymous guest overwrites.
             if (isGuest && !PORTAL_FOLLOWUP_LEAD_SOURCES.contains(existingLead.LeadSource)) {
                 return;
             }
             if (String.isBlank(existingLead.LeadSource)) {
                 existingLead.LeadSource = WAITLIST_LEAD_SOURCE;
             }
-            appendNoteIfMissing(existingLead, selectedEvent.Name, note);
+            appendNoteIfMissing(existingLead, selectedProduct.Name, note);
             Database.update(
                 existingLead,
                 isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
@@ -634,89 +650,84 @@ public without sharing class PublicRegistrationService {
 
     /**
      * Option 1 (Hybrid): Creates or updates unconverted 'VIP Rejected' Leads for
-     * first-time attendees whose VIP request was rejected (no prior Confirmed/Approved
+     * first-time attendees whose VIP Opportunity was rejected (no prior Confirmed/Approved
      * history). Never rolls back VIP rejection on error.
      */
-    public static void createLeadsForRejectedVIPs(List<Registration__c> rejectedRegs) {
-        if (rejectedRegs == null || rejectedRegs.isEmpty()) {
+    public static void createLeadsForRejectedVIPs(List<Opportunity> rejectedOpps) {
+        if (rejectedOpps == null || rejectedOpps.isEmpty()) {
             return;
         }
 
         try {
-            Set<Id> regIds = new Set<Id>();
+            Set<Id> oppIds = new Set<Id>();
             Set<Id> contactIds = new Set<Id>();
-            for (Registration__c reg : rejectedRegs) {
-                if (reg.Id != null) {
-                    regIds.add(reg.Id);
-                }
-                if (reg.Contact__c != null) {
-                    contactIds.add(reg.Contact__c);
-                }
+            for (Opportunity opp : rejectedOpps) {
+                if (opp.Id != null) oppIds.add(opp.Id);
+                if (opp.Attendee__c != null) contactIds.add(opp.Attendee__c);
             }
-            if (regIds.isEmpty() || contactIds.isEmpty()) {
+            if (oppIds.isEmpty() || contactIds.isEmpty()) {
                 return;
             }
 
-            // Exclude established attendees who already have Confirmed/Approved registrations.
             Set<Id> establishedContactIds = new Set<Id>();
-            for (Registration__c activeOrPast : [
-                SELECT Contact__c
-                FROM Registration__c
-                WHERE Contact__c IN :contactIds
-                  AND Status__c IN ('Confirmed', 'Approved')
+            for (Opportunity pastBooked : [
+                SELECT Attendee__c
+                FROM Opportunity
+                WHERE Attendee__c IN :contactIds
+                  AND Event_Product__c != NULL
+                  AND StageName IN ('Confirmed', 'Approved')
                 WITH SYSTEM_MODE
             ]) {
-                establishedContactIds.add(activeOrPast.Contact__c);
+                establishedContactIds.add(pastBooked.Attendee__c);
             }
 
-            List<Registration__c> detailedRegs = [
+            List<Opportunity> detailedOpps = [
                 SELECT Id,
-                       Contact__c,
-                       Contact__r.FirstName,
-                       Contact__r.LastName,
-                       Contact__r.Email,
-                       Contact__r.Phone,
-                       Contact__r.Title,
-                       Contact__r.Account.Name,
-                       Event__c,
-                       Event__r.Name,
-                       Event__r.OwnerId,
-                       Opportunity__c,
-                       Opportunity__r.Submitted_Company__c,
-                       Opportunity__r.Submitted_Job_Title__c,
-                       Opportunity__r.Qualification__c,
-                       Opportunity__r.Years_of_Experience__c
-                FROM Registration__c
-                WHERE Id IN :regIds
-                  AND Contact__c != NULL
-                  AND Contact__c NOT IN :establishedContactIds
+                       Attendee__c,
+                       Attendee__r.FirstName,
+                       Attendee__r.LastName,
+                       Attendee__r.Email,
+                       Attendee__r.Phone,
+                       Attendee__r.Title,
+                       Attendee__r.Account.Name,
+                       Event_Product__c,
+                       Event_Product__r.Name,
+                       Event_Product__r.CreatedById,
+                       Submitted_Company__c,
+                       Submitted_Job_Title__c,
+                       Qualification__c,
+                       Years_of_Experience__c
+                FROM Opportunity
+                WHERE Id IN :oppIds
+                  AND Attendee__c != NULL
+                  AND Attendee__c NOT IN :establishedContactIds
                 WITH SYSTEM_MODE
             ];
 
-            if (detailedRegs.isEmpty()) {
+            if (detailedOpps.isEmpty()) {
                 return;
             }
 
             Set<String> emails = new Set<String>();
-            Set<Id> eventOwnerIds = new Set<Id>();
-            for (Registration__c reg : detailedRegs) {
-                if (String.isNotBlank(reg.Contact__r.Email)) {
-                    emails.add(reg.Contact__r.Email.trim().toLowerCase());
+            Set<Id> creatorIds = new Set<Id>();
+            for (Opportunity opp : detailedOpps) {
+                if (String.isNotBlank(opp.Attendee__r.Email)) {
+                    emails.add(opp.Attendee__r.Email.trim().toLowerCase());
                 }
-                if (reg.Event__r != null && reg.Event__r.OwnerId != null) {
-                    eventOwnerIds.add(reg.Event__r.OwnerId);
+                if (opp.Event_Product__r != null && opp.Event_Product__r.CreatedById != null) {
+                    creatorIds.add(opp.Event_Product__r.CreatedById);
                 }
             }
             if (emails.isEmpty()) {
                 return;
             }
 
-            Map<Id, User> activeEventOwners = eventOwnerIds.isEmpty()
+            Map<Id, User> activeCreators = creatorIds.isEmpty()
                 ? new Map<Id, User>()
                 : new Map<Id, User>([
                       SELECT Id
                       FROM User
-                      WHERE Id IN :eventOwnerIds
+                      WHERE Id IN :creatorIds
                         AND IsActive = TRUE
                         AND UserType = 'Standard'
                         AND Profile.UserLicense.Name = 'Salesforce'
@@ -741,15 +752,15 @@ public without sharing class PublicRegistrationService {
             Map<String, Lead> leadsToInsertByEmail = new Map<String, Lead>();
             Map<Id, Lead> leadsToUpdateById = new Map<Id, Lead>();
 
-            for (Registration__c reg : detailedRegs) {
-                if (reg.Contact__r == null || String.isBlank(reg.Contact__r.Email)) {
+            for (Opportunity opp : detailedOpps) {
+                if (opp.Attendee__r == null || String.isBlank(opp.Attendee__r.Email)) {
                     continue;
                 }
-                String email = reg.Contact__r.Email.trim().toLowerCase();
-                String eventName = reg.Event__r != null ? reg.Event__r.Name : 'Event';
-                String qualification = reg.Opportunity__r != null ? reg.Opportunity__r.Qualification__c : '';
-                String experience = (reg.Opportunity__r != null && reg.Opportunity__r.Years_of_Experience__c != null)
-                    ? String.valueOf(reg.Opportunity__r.Years_of_Experience__c.stripTrailingZeros())
+                String email = opp.Attendee__r.Email.trim().toLowerCase();
+                String eventName = opp.Event_Product__r != null ? opp.Event_Product__r.Name : 'Event';
+                String qualification = opp.Qualification__c;
+                String experience = opp.Years_of_Experience__c != null
+                    ? String.valueOf(opp.Years_of_Experience__c.stripTrailingZeros())
                     : '';
                 String note = buildOutreachNote('VIP request rejected', eventName, qualification, experience);
 
@@ -770,28 +781,28 @@ public without sharing class PublicRegistrationService {
                     continue;
                 }
 
-                Id evOwnerId = reg.Event__r != null ? reg.Event__r.OwnerId : null;
-                Id leadOwnerId = (evOwnerId != null && activeEventOwners.containsKey(evOwnerId))
-                    ? evOwnerId
+                Id creatorId = opp.Event_Product__r != null ? opp.Event_Product__r.CreatedById : null;
+                Id leadOwnerId = (creatorId != null && activeCreators.containsKey(creatorId))
+                    ? creatorId
                     : (fallbackOwnerId != null ? fallbackOwnerId : UserInfo.getUserId());
 
-                String firstName = reg.Contact__r.FirstName;
-                String lastName = String.isBlank(reg.Contact__r.LastName) ? 'Attendee' : reg.Contact__r.LastName;
-                String company = (reg.Opportunity__r != null && String.isNotBlank(reg.Opportunity__r.Submitted_Company__c))
-                    ? reg.Opportunity__r.Submitted_Company__c
-                    : (reg.Contact__r.Account != null && String.isNotBlank(reg.Contact__r.Account.Name))
-                        ? reg.Contact__r.Account.Name
+                String firstName = opp.Attendee__r.FirstName;
+                String lastName = String.isBlank(opp.Attendee__r.LastName) ? 'Attendee' : opp.Attendee__r.LastName;
+                String company = String.isNotBlank(opp.Submitted_Company__c)
+                    ? opp.Submitted_Company__c
+                    : (opp.Attendee__r.Account != null && String.isNotBlank(opp.Attendee__r.Account.Name))
+                        ? opp.Attendee__r.Account.Name
                         : ((String.isBlank(firstName) ? '' : firstName + ' ') + lastName).trim();
-                String title = (reg.Opportunity__r != null && String.isNotBlank(reg.Opportunity__r.Submitted_Job_Title__c))
-                    ? reg.Opportunity__r.Submitted_Job_Title__c
-                    : reg.Contact__r.Title;
+                String title = String.isNotBlank(opp.Submitted_Job_Title__c)
+                    ? opp.Submitted_Job_Title__c
+                    : opp.Attendee__r.Title;
 
                 leadsToInsertByEmail.put(email, new Lead(
                     OwnerId = leadOwnerId,
                     FirstName = firstName,
                     LastName = lastName,
                     Email = email,
-                    Phone = reg.Contact__r.Phone,
+                    Phone = opp.Attendee__r.Phone,
                     Company = company.left(255),
                     Title = String.isBlank(title) ? null : title.left(128),
                     LeadSource = VIP_REJECTED_LEAD_SOURCE,
@@ -821,11 +832,6 @@ public without sharing class PublicRegistrationService {
     }
 
 
-    /**
-     * Automatically converts any open portal follow-up Leads ('Event Waitlist' or
-     * 'VIP Rejected') into the attendee's Contact when a future registration is
-     * Confirmed or Approved, preventing stale outreach.
-     */
     public static void closePortalFollowUpLeads(Set<Id> contactIds) {
         if (contactIds == null || contactIds.isEmpty()) {
             return;
@@ -914,24 +920,6 @@ public without sharing class PublicRegistrationService {
     }
 
 
-    private static void logSaveErrors(String context, Database.SaveResult[] results) {
-        for (Database.SaveResult sr : results) {
-            if (!sr.isSuccess()) {
-                for (Database.Error err : sr.getErrors()) {
-                    System.debug(
-                        LoggingLevel.ERROR,
-                        context + ' error: ' + err.getMessage()
-                    );
-                }
-            }
-        }
-    }
-
-
-    /**
-     * Adds Contact IDs idempotently to the active 'Future Event Outreach' Campaign.
-     * Failures are logged and never roll back registrations or VIP rejections.
-     */
     public static void addContactsToOutreachCampaign(Set<Id> contactIds) {
         if (contactIds == null || contactIds.isEmpty()) {
             return;
@@ -995,27 +983,30 @@ public without sharing class PublicRegistrationService {
             }
 
             if (!toInsert.isEmpty()) {
-                Database.SaveResult[] results = Database.insert(
-                    toInsert,
-                    false,
-                    AccessLevel.SYSTEM_MODE
+                logSaveErrors(
+                    'CampaignMember insert',
+                    Database.insert(toInsert, false, AccessLevel.SYSTEM_MODE)
                 );
-                for (Database.SaveResult sr : results) {
-                    if (!sr.isSuccess()) {
-                        for (Database.Error err : sr.getErrors()) {
-                            System.debug(
-                                LoggingLevel.ERROR,
-                                'CampaignMember insert error: ' + err.getMessage()
-                            );
-                        }
-                    }
-                }
             }
         } catch (Exception ex) {
             System.debug(
                 LoggingLevel.ERROR,
                 'Outreach campaign sync failed: ' + ex.getMessage()
             );
+        }
+    }
+
+
+    private static void logSaveErrors(String context, Database.SaveResult[] results) {
+        for (Database.SaveResult sr : results) {
+            if (!sr.isSuccess()) {
+                for (Database.Error err : sr.getErrors()) {
+                    System.debug(
+                        LoggingLevel.ERROR,
+                        context + ' error: ' + err.getMessage()
+                    );
+                }
+            }
         }
     }
 
@@ -1054,7 +1045,7 @@ public without sharing class PublicRegistrationService {
 
 
     // ==========================================
-    // 4. FIND OR CREATE CONTACT
+    // 5. FIND OR CREATE CONTACT
     // ==========================================
 
     private static Contact findOrCreateContact(
@@ -1062,9 +1053,6 @@ public without sharing class PublicRegistrationService {
         String email,
         Id ownerId
     ) {
-
-        // Search for an existing Contact.
-
         List<Contact> contacts = [
             SELECT Id, AccountId
             FROM Contact
@@ -1073,22 +1061,13 @@ public without sharing class PublicRegistrationService {
             LIMIT 2
         ];
 
-        // Ambiguous identity requires internal review.
         if (contacts.size() > 1) {
             return null;
         }
 
         if (!contacts.isEmpty()) {
-
-            // Never overwrite an existing Contact
-            // using unverified public information.
-
             return contacts[0];
         }
-
-
-        // Reuse portal waitlist Leads on future registrations, while preventing
-        // anonymous visitors from converting external pre-existing Leads.
 
         List<Lead> existingLeads = [
             SELECT Id, LeadSource
@@ -1107,31 +1086,19 @@ public without sharing class PublicRegistrationService {
             }
             candidate = existingLeads[0];
         } else {
-            // Create a new Lead.
             candidate = new Lead(
-
                 OwnerId = ownerId,
-
                 FirstName = getText(data, 'firstName'),
-
                 LastName = getText(data, 'lastName'),
-
                 Email = email,
-
                 Phone = getText(data, 'phone'),
-
                 Company = String.isBlank(getText(data, 'company'))
-                            ? getText(data, 'firstName') + ' ' + getText(data, 'lastName')
-                            : getText(data, 'company'),
-
+                    ? getText(data, 'firstName') + ' ' + getText(data, 'lastName')
+                    : getText(data, 'company'),
                 Title = getText(data, 'jobTitle')
             );
-
             insert as system candidate;
         }
-
-
-        // Find an available converted Lead status.
 
         LeadStatus convertedStatus = [
             SELECT MasterLabel
@@ -1141,41 +1108,22 @@ public without sharing class PublicRegistrationService {
             LIMIT 1
         ];
 
-
-        // Configure Lead conversion.
-
-        Database.LeadConvert conversion =
-            new Database.LeadConvert();
-
+        Database.LeadConvert conversion = new Database.LeadConvert();
         conversion.setLeadId(candidate.Id);
-
-        conversion.setConvertedStatus(
-            convertedStatus.MasterLabel
-        );
-
+        conversion.setConvertedStatus(convertedStatus.MasterLabel);
         conversion.setOwnerId(ownerId);
-
         conversion.setDoNotCreateOpportunity(true);
-
         conversion.setSendNotificationEmail(false);
 
-
-        // Convert Lead to Account and Contact.
-
-        Database.LeadConvertResult result =
-            Database.convertLead(
-                conversion,
-                false,
-                AccessLevel.SYSTEM_MODE
-            );
+        Database.LeadConvertResult result = Database.convertLead(
+            conversion,
+            false,
+            AccessLevel.SYSTEM_MODE
+        );
 
         if (!result.isSuccess()) {
-
-            throw new AuraHandledException(
-                'Unable to process the attendee record.'
-            );
+            throw new AuraHandledException('Unable to process the attendee record.');
         }
-
 
         return [
             SELECT Id, AccountId
@@ -1187,19 +1135,8 @@ public without sharing class PublicRegistrationService {
     }
 
 
-    // ==========================================
-    // 3. HELPER METHOD
-    // ==========================================
-
-    private static String getText(
-        Map<String, Object> data,
-        String key
-    ) {
-
+    private static String getText(Map<String, Object> data, String key) {
         Object value = data.get(key);
-
-        return value == null
-            ? ''
-            : String.valueOf(value).trim();
+        return value == null ? '' : String.valueOf(value).trim();
     }
 }

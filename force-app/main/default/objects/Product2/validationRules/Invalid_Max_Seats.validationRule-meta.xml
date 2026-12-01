@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Invalid_Max_Seats</fullName>
+    <active>true</active>
+    <errorConditionFormula>AND(
+    RecordType.DeveloperName = &apos;Event&apos;,
+    OR(
+        ISBLANK(Max_Seats__c),
+        Max_Seats__c &lt;= 0
+    )
+)</errorConditionFormula>
+    <errorDisplayField>Max_Seats__c</errorDisplayField>
+    <errorMessage>Maximum seats must be greater than zero.</errorMessage>
+</ValidationRule>

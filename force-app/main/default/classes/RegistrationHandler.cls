@@ -38,16 +38,6 @@ public without sharing class RegistrationHandler {
         List<Registration__c> vipOutcomes =
             new List<Registration__c>();
 
-        // Rejected VIP Contacts & Registrations for Campaign + Option 1 Lead capture.
-        Set<Id> rejectedVipContactIds =
-            new Set<Id>();
-        List<Registration__c> rejectedVipRegs =
-            new List<Registration__c>();
-
-        // Contacts that just achieved a Confirmed or Approved booking.
-        Set<Id> bookedContactIds =
-            new Set<Id>();
-
         // Remove the previous seat consumption.
         if (oldRecords != null) {
 
@@ -87,7 +77,6 @@ public without sharing class RegistrationHandler {
                     );
                 }
 
-                // Detect VIP approval / rejection transitions.
                 Registration__c prior = oldMap.get(reg.Id);
                 if (
                     prior != null &&
@@ -97,36 +86,14 @@ public without sharing class RegistrationHandler {
                 ) {
                     vipOutcomes.add(reg);
                     vipEmailsSent.add(reg.Id);
-                    if (reg.Status__c == 'Rejected') {
-                        rejectedVipRegs.add(reg);
-                        if (reg.Contact__c != null) {
-                            rejectedVipContactIds.add(reg.Contact__c);
-                        }
-                    }
-                }
-
-                // Close open portal follow-up Leads once a booking is Confirmed or Approved.
-                Boolean newlyBooked =
-                    (reg.Status__c == 'Confirmed' || reg.Status__c == 'Approved') &&
-                    (prior == null || (prior.Status__c != 'Confirmed' && prior.Status__c != 'Approved'));
-                if (newlyBooked && reg.Contact__c != null) {
-                    bookedContactIds.add(reg.Contact__c);
                 }
             }
         }
 
-        // Send VIP outcome emails, sync outreach Campaign + Leads, and close booked follow-up Leads.
+        // Legacy Registration__c handler: VIP emails remain active for legacy records;
+        // Lead/Campaign follow-up is now handled on Opportunity by OpportunityHandler.
         if (!vipOutcomes.isEmpty()) {
             sendVIPOutcomeEmails(vipOutcomes);
-        }
-        if (!rejectedVipContactIds.isEmpty()) {
-            PublicRegistrationService.addContactsToOutreachCampaign(rejectedVipContactIds);
-        }
-        if (!rejectedVipRegs.isEmpty()) {
-            PublicRegistrationService.createLeadsForRejectedVIPs(rejectedVipRegs);
-        }
-        if (!bookedContactIds.isEmpty()) {
-            PublicRegistrationService.closePortalFollowUpLeads(bookedContactIds);
         }
 
         // No change in regular seat consumption.

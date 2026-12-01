@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Block_When_Full</fullName>
+    <active>true</active>
+    <description>Prevent new Event Registration Opportunities for full Event Products unless special VIP requests are allowed (or demand is captured as Closed Lost).</description>
+    <errorConditionFormula>AND(
+    ISNEW(),
+    RecordType.DeveloperName = &apos;Event_Registration&apos;,
+    NOT(ISPICKVAL(StageName, &apos;Closed Lost&apos;)),
+    NOT(ISBLANK(Event_Product__c)),
+    Event_Product__r.Remaining_Seats__c &lt;= 0,
+    NOT(Event_Product__r.Allow_Special_Requests__c)
+)</errorConditionFormula>
+    <errorMessage>Sorry! This event is full. Please select another upcoming event.</errorMessage>
+</ValidationRule>

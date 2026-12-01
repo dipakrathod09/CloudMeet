@@ -1,6 +1,6 @@
 /**
- * Sends 24-hour reminder emails to Confirmed and Approved registrations
- * whose published event starts within the next 24 hours, and marks Reminder_Sent__c.
+ * Sends 24-hour reminder emails to Confirmed and Approved Event Opportunities
+ * whose Event Product starts within the next 24 hours, and marks Reminder_Sent__c.
  */
 public without sharing class EventReminderService {
 
@@ -8,56 +8,44 @@ public without sharing class EventReminderService {
     private static final String EVENT_TIMEZONE = 'Asia/Kolkata';
 
     @TestVisible
-    private static final Set<String> ELIGIBLE_STATUSES = new Set<String>{
+    private static final Set<String> ELIGIBLE_STAGES = new Set<String>{
         'Confirmed',
         'Approved'
     };
 
 
-    // ==========================================
-    // 1. QUERY ELIGIBLE REGISTRATIONS
-    // ==========================================
-
-    /**
-     * Returns a QueryLocator for unreminded Confirmed/Approved registrations
-     * on published events starting within the next 24 hours.
-     */
     public static Database.QueryLocator getReminderQueryLocator() {
         Datetime nowTime = System.now();
         Datetime windowEnd = nowTime.addHours(24);
+        Id eventProductRtId = PublicRegistrationService.getEventProductRecordTypeId();
 
         return Database.getQueryLocator([
             SELECT Id,
-                   Name,
-                   Status__c,
+                   Booking_Reference__c,
+                   StageName,
                    Reminder_Sent__c,
-                   Contact__c,
-                   Contact__r.FirstName,
-                   Contact__r.Email,
-                   Event__c,
-                   Event__r.Name,
-                   Event__r.Start_DateTime__c
-            FROM Registration__c
-            WHERE Status__c IN :ELIGIBLE_STATUSES
+                   Attendee__c,
+                   Attendee__r.FirstName,
+                   Attendee__r.Email,
+                   Event_Product__c,
+                   Event_Product__r.Name,
+                   Event_Product__r.Start_DateTime__c
+            FROM Opportunity
+            WHERE StageName IN :ELIGIBLE_STAGES
               AND Reminder_Sent__c = FALSE
-              AND Contact__c != NULL
-              AND Contact__r.Email != NULL
-              AND Event__r.Published__c = TRUE
-              AND Event__r.Start_DateTime__c > :nowTime
-              AND Event__r.Start_DateTime__c <= :windowEnd
+              AND Attendee__c != NULL
+              AND Attendee__r.Email != NULL
+              AND Event_Product__c != NULL
+              AND Event_Product__r.RecordTypeId = :eventProductRtId
+              AND Event_Product__r.Published__c = TRUE
+              AND Event_Product__r.Start_DateTime__c > :nowTime
+              AND Event_Product__r.Start_DateTime__c <= :windowEnd
             WITH SYSTEM_MODE
-            ORDER BY Event__r.Start_DateTime__c ASC
+            ORDER BY Event_Product__r.Start_DateTime__c ASC
         ]);
     }
 
 
-    // ==========================================
-    // 2. FLOW / ON-DEMAND ENTRY POINT
-    // ==========================================
-
-    /**
-     * Allows Flows or admins to trigger the 24-hour reminder batch on demand.
-     */
     @InvocableMethod(
         label='Send 24-Hour Event Reminders'
         description='Queues a batch job to email Confirmed and Approved attendees whose event starts within 24 hours.'
@@ -70,30 +58,22 @@ public without sharing class EventReminderService {
     }
 
 
-    // ==========================================
-    // 3. SEND REMINDERS & MARK AS SENT
-    // ==========================================
-
-    /**
-     * Sends 24-hour reminder emails for the given registrations and updates
-     * Reminder_Sent__c = true only for emails accepted for delivery.
-     */
-    public static void sendReminders(List<Registration__c> registrations) {
-        if (registrations == null || registrations.isEmpty()) {
+    public static void sendReminders(List<Opportunity> opportunities) {
+        if (opportunities == null || opportunities.isEmpty()) {
             return;
         }
 
         Id oweId = getOrgWideEmailAddressId();
 
         List<Messaging.SingleEmailMessage> emails = new List<Messaging.SingleEmailMessage>();
-        List<Registration__c> sentScope = new List<Registration__c>();
+        List<Opportunity> sentScope = new List<Opportunity>();
 
-        for (Registration__c reg : registrations) {
-            if (!isEligible(reg)) {
+        for (Opportunity opp : opportunities) {
+            if (!isEligible(opp)) {
                 continue;
             }
-            emails.add(buildReminderEmail(reg, oweId));
-            sentScope.add(reg);
+            emails.add(buildReminderEmail(opp, oweId));
+            sentScope.add(opp);
         }
 
         if (emails.isEmpty()) {
@@ -111,10 +91,10 @@ public without sharing class EventReminderService {
             return;
         }
 
-        List<Registration__c> toUpdate = new List<Registration__c>();
+        List<Opportunity> toUpdate = new List<Opportunity>();
         for (Integer i = 0; i < results.size(); i++) {
             if (results[i].isSuccess()) {
-                toUpdate.add(new Registration__c(
+                toUpdate.add(new Opportunity(
                     Id = sentScope[i].Id,
                     Reminder_Sent__c = true
                 ));
@@ -134,19 +114,16 @@ public without sharing class EventReminderService {
     }
 
 
-    // ==========================================
-    // 4. HELPERS
-    // ==========================================
-
-    private static Boolean isEligible(Registration__c reg) {
-        return reg != null
-            && ELIGIBLE_STATUSES.contains(reg.Status__c)
-            && reg.Reminder_Sent__c != true
-            && reg.Contact__c != null
-            && reg.Contact__r != null
-            && String.isNotBlank(reg.Contact__r.Email)
-            && reg.Event__r != null;
+    private static Boolean isEligible(Opportunity opp) {
+        return opp != null
+            && ELIGIBLE_STAGES.contains(opp.StageName)
+            && opp.Reminder_Sent__c != true
+            && opp.Attendee__c != null
+            && opp.Attendee__r != null
+            && String.isNotBlank(opp.Attendee__r.Email)
+            && opp.Event_Product__r != null;
     }
+
 
     private static Id getOrgWideEmailAddressId() {
         List<OrgWideEmailAddress> owes = [
@@ -159,25 +136,26 @@ public without sharing class EventReminderService {
         return owes.isEmpty() ? null : owes[0].Id;
     }
 
+
     private static Messaging.SingleEmailMessage buildReminderEmail(
-        Registration__c reg,
+        Opportunity opp,
         Id oweId
     ) {
-        String greeting = String.isBlank(reg.Contact__r.FirstName)
+        String greeting = String.isBlank(opp.Attendee__r.FirstName)
             ? 'there'
-            : reg.Contact__r.FirstName;
+            : opp.Attendee__r.FirstName;
 
-        String eventDate = reg.Event__r.Start_DateTime__c != null
-            ? reg.Event__r.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', EVENT_TIMEZONE) + ' IST'
+        String eventDate = opp.Event_Product__r.Start_DateTime__c != null
+            ? opp.Event_Product__r.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', EVENT_TIMEZONE) + ' IST'
             : 'TBC';
 
-        String refLine = String.isNotBlank(reg.Name)
-            ? 'Booking Reference: ' + reg.Name + '\n\n'
+        String refLine = String.isNotBlank(opp.Booking_Reference__c)
+            ? 'Booking Reference: ' + opp.Booking_Reference__c + '\n\n'
             : '\n';
 
         String body =
             'Hi ' + greeting + ',\n\n' +
-            'This is a friendly reminder that ' + reg.Event__r.Name + ' is less than 24 hours away!\n\n' +
+            'This is a friendly reminder that ' + opp.Event_Product__r.Name + ' is less than 24 hours away!\n\n' +
             'Date and Time: ' + eventDate + '\n' +
             refLine +
             'Please keep your booking reference handy for a smooth check-in.\n\n' +
@@ -186,8 +164,8 @@ public without sharing class EventReminderService {
             'The Events Team';
 
         Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
-        mail.setToAddresses(new List<String>{ reg.Contact__r.Email });
-        mail.setSubject('Reminder: ' + reg.Event__r.Name + ' is in less than 24 hours!');
+        mail.setToAddresses(new List<String>{ opp.Attendee__r.Email });
+        mail.setSubject('Reminder: ' + opp.Event_Product__r.Name + ' is in less than 24 hours!');
         mail.setPlainTextBody(body);
 
         if (oweId != null) {

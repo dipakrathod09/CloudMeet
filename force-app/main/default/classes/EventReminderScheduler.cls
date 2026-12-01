@@ -37,7 +37,7 @@ public without sharing class EventReminderScheduler
         return EventReminderService.getReminderQueryLocator();
     }
 
-    public void execute(Database.BatchableContext bc, List<Registration__c> scope) {
+    public void execute(Database.BatchableContext bc, List<Opportunity> scope) {
         EventReminderService.sendReminders(scope);
     }
 
