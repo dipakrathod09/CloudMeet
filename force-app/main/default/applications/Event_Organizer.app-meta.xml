@@ -10,6 +10,7 @@
     <isNavAutoTempTabsDisabled>false</isNavAutoTempTabsDisabled>
     <isNavPersonalizationDisabled>false</isNavPersonalizationDisabled>
     <isNavTabPersistenceDisabled>false</isNavTabPersistenceDisabled>
+    <isOmniPinnedViewEnabled>false</isOmniPinnedViewEnabled>
     <label>Event Organizer</label>
     <navType>Standard</navType>
     <tabs>standard-home</tabs>
@@ -20,11 +21,8 @@
     <tabs>standard-Contact</tabs>
     <tabs>standard-Account</tabs>
     <tabs>standard-Opportunity</tabs>
-    <tabs>standard-Campaign</tabs>
-    <tabs>standard-Case</tabs>
-    <tabs>standard-Task</tabs>
-    <tabs>standard-File</tabs>
     <tabs>standard-report</tabs>
     <tabs>standard-Dashboard</tabs>
+    <tabs>standard-ProcessInstanceWorkitem</tabs>
     <uiType>Lightning</uiType>
 </CustomApplication>
