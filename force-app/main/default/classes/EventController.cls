@@ -76,33 +76,22 @@ public with sharing class EventController {
 
             Product2 selectedProduct = products[0];
 
-            List<Contact> existingContacts = [
-                SELECT Id, AccountId, Email
-                FROM Contact
-                WHERE Email = :email
+            List<Opportunity> existing = [
+                SELECT Id
+                FROM Opportunity
+                WHERE Attendee__r.Email = :email
+                  AND Event_Product__c = :productId
+                  AND StageName IN :new Set<String>{
+                      CONFIRMED_STAGE,
+                      PENDING_STAGE,
+                      APPROVED_STAGE
+                  }
                 WITH USER_MODE
                 LIMIT 1
             ];
-            Contact existingContact = existingContacts.isEmpty() ? null : existingContacts[0];
 
-            if (existingContact != null) {
-                List<Opportunity> existing = [
-                    SELECT Id
-                    FROM Opportunity
-                    WHERE Attendee__c = :existingContact.Id
-                      AND Event_Product__c = :productId
-                      AND StageName IN :new Set<String>{
-                          CONFIRMED_STAGE,
-                          PENDING_STAGE,
-                          APPROVED_STAGE
-                      }
-                    WITH USER_MODE
-                    LIMIT 1
-                ];
-
-                if (!existing.isEmpty()) {
-                    return 'ALREADY_REGISTERED';
-                }
+            if (!existing.isEmpty()) {
+                return 'ALREADY_REGISTERED';
             }
 
             if (
@@ -111,16 +100,24 @@ public with sharing class EventController {
             ) {
                 return PublicRegistrationService.processFullEventWaitlist(
                     data,
-                    existingContact,
+                    null,
                     selectedProduct,
                     UserInfo.getUserId(),
                     false
                 );
             }
 
-            Contact attendee = existingContact != null
-                ? existingContact
-                : findOrCreateContact(data, email);
+            PublicRegistrationService.DuplicateWarningInfo dupInfo =
+                PublicRegistrationService.buildDuplicateWarning(email);
+
+            Contact attendee = PublicRegistrationService.createLeadAndConvert(
+                data,
+                email,
+                selectedProduct.Id,
+                UserInfo.getUserId(),
+                dupInfo,
+                false
+            );
 
             String bookingStage = selectedProduct.Remaining_Seats__c > 0
                 ? CONFIRMED_STAGE
@@ -132,7 +129,8 @@ public with sharing class EventController {
                 attendee,
                 null,
                 bookingStage,
-                false
+                false,
+                dupInfo
             );
 
             if (bookingStage == CONFIRMED_STAGE) {
@@ -160,84 +158,7 @@ public with sharing class EventController {
 
 
     // ==========================================
-    // 3. FIND OR CREATE CONTACT
-    // ==========================================
-
-    private static Contact findOrCreateContact(Map<String, Object> data, String email) {
-        List<Contact> contacts = [
-            SELECT Id, AccountId, Email
-            FROM Contact
-            WHERE Email = :email
-            WITH USER_MODE
-            LIMIT 1
-        ];
-
-        if (!contacts.isEmpty()) {
-            return contacts[0];
-        }
-
-        List<Lead> leads = [
-            SELECT Id
-            FROM Lead
-            WHERE Email = :email
-              AND IsConverted = FALSE
-            WITH USER_MODE
-            LIMIT 1
-        ];
-
-        Lead candidate;
-        if (!leads.isEmpty()) {
-            candidate = leads[0];
-        } else {
-            candidate = new Lead(
-                FirstName = getText(data, 'firstName'),
-                LastName = getText(data, 'lastName'),
-                Email = email,
-                Phone = getText(data, 'phone'),
-                Company = String.isBlank(getText(data, 'company'))
-                    ? getText(data, 'firstName') + ' ' + getText(data, 'lastName')
-                    : getText(data, 'company'),
-                Title = getText(data, 'jobTitle')
-            );
-            insert as user candidate;
-        }
-
-        LeadStatus convertedStatus = [
-            SELECT MasterLabel
-            FROM LeadStatus
-            WHERE IsConverted = TRUE
-            WITH USER_MODE
-            LIMIT 1
-        ];
-
-        Database.LeadConvert conversion = new Database.LeadConvert();
-        conversion.setLeadId(candidate.Id);
-        conversion.setConvertedStatus(convertedStatus.MasterLabel);
-        conversion.setOwnerId(UserInfo.getUserId());
-        conversion.setDoNotCreateOpportunity(true);
-
-        Database.LeadConvertResult result = Database.convertLead(
-            conversion,
-            false,
-            AccessLevel.USER_MODE
-        );
-
-        if (!result.isSuccess()) {
-            throw new AuraHandledException('Unable to create the attendee record.');
-        }
-
-        return [
-            SELECT Id, AccountId, Email
-            FROM Contact
-            WHERE Id = :result.getContactId()
-            WITH USER_MODE
-            LIMIT 1
-        ];
-    }
-
-
-    // ==========================================
-    // 4. INPUT VALIDATION
+    // 3. INPUT VALIDATION
     // ==========================================
 
     private static void validateInput(Map<String, Object> data) {

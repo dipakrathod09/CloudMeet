@@ -39,7 +39,6 @@ public without sharing class OpportunityHandler {
         List<Opportunity> vipOutcomes = new List<Opportunity>();
         List<Opportunity> rejectedVipOpps = new List<Opportunity>();
         Set<Id> rejectedVipContactIds = new Set<Id>();
-        Set<Id> bookedContactIds = new Set<Id>();
 
         if (oldRecords != null) {
             for (Opportunity opp : oldRecords) {
@@ -89,14 +88,6 @@ public without sharing class OpportunityHandler {
                         }
                     }
                 }
-
-                // Close open portal follow-up Leads once a booking is Confirmed or Approved.
-                Boolean newlyBooked =
-                    (opp.StageName == 'Confirmed' || opp.StageName == 'Approved') &&
-                    (prior == null || (prior.StageName != 'Confirmed' && prior.StageName != 'Approved'));
-                if (newlyBooked && opp.Attendee__c != null) {
-                    bookedContactIds.add(opp.Attendee__c);
-                }
             }
         }
 
@@ -108,9 +99,6 @@ public without sharing class OpportunityHandler {
         }
         if (!rejectedVipOpps.isEmpty()) {
             PublicRegistrationService.createLeadsForRejectedVIPs(rejectedVipOpps);
-        }
-        if (!bookedContactIds.isEmpty()) {
-            PublicRegistrationService.closePortalFollowUpLeads(bookedContactIds);
         }
 
         if (affectedProductIds.isEmpty()) {

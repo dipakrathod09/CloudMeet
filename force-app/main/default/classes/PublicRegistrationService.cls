@@ -3,15 +3,10 @@ public without sharing class PublicRegistrationService {
     private static final String CONFIRMED_STAGE = 'Confirmed';
     private static final String PENDING_STAGE = 'Pending Approval';
     private static final String APPROVED_STAGE = 'Approved';
-    private static final String LOST_STAGE = 'Closed Lost';
     @TestVisible
     private static final String WAITLIST_LEAD_SOURCE = 'Event Waitlist';
     @TestVisible
     private static final String VIP_REJECTED_LEAD_SOURCE = 'VIP Rejected';
-    private static final Set<String> PORTAL_FOLLOWUP_LEAD_SOURCES = new Set<String>{
-        WAITLIST_LEAD_SOURCE,
-        VIP_REJECTED_LEAD_SOURCE
-    };
     @TestVisible
     private static final String OUTREACH_CAMPAIGN_NAME = 'Future Event Outreach';
     private static final String OPEN_LEAD_STATUS = 'Open - Not Contacted';
@@ -20,6 +15,80 @@ public without sharing class PublicRegistrationService {
         PENDING_STAGE,
         APPROVED_STAGE
     };
+
+    public class DuplicateWarningInfo {
+        public Boolean isDuplicate = false;
+        public String warningText;
+    }
+
+    private static Database.DmlOptions allowDuplicateDmlOptions() {
+        Database.DmlOptions dmlOpts = new Database.DmlOptions();
+        dmlOpts.DuplicateRuleHeader.allowSave = true;
+        dmlOpts.optAllOrNone = true;
+        return dmlOpts;
+    }
+
+    public static DuplicateWarningInfo buildDuplicateWarning(String email) {
+        if (String.isBlank(email)) {
+            return new DuplicateWarningInfo();
+        }
+        String normalizedEmail = email.trim().toLowerCase();
+        Map<String, DuplicateWarningInfo> warningsByEmail = buildDuplicateWarnings(
+            new Set<String>{ normalizedEmail }
+        );
+        return warningsByEmail.containsKey(normalizedEmail)
+            ? warningsByEmail.get(normalizedEmail)
+            : new DuplicateWarningInfo();
+    }
+
+    private static Map<String, DuplicateWarningInfo> buildDuplicateWarnings(Set<String> emails) {
+        Map<String, DuplicateWarningInfo> result = new Map<String, DuplicateWarningInfo>();
+        if (emails == null || emails.isEmpty()) {
+            return result;
+        }
+
+        Map<String, Integer> contactCounts = new Map<String, Integer>();
+        for (Contact c : [
+            SELECT Email
+            FROM Contact
+            WHERE Email IN :emails
+            WITH SYSTEM_MODE
+        ]) {
+            if (String.isNotBlank(c.Email)) {
+                String key = c.Email.trim().toLowerCase();
+                contactCounts.put(key, (contactCounts.containsKey(key) ? contactCounts.get(key) : 0) + 1);
+            }
+        }
+
+        Map<String, Integer> leadCounts = new Map<String, Integer>();
+        for (Lead l : [
+            SELECT Email
+            FROM Lead
+            WHERE Email IN :emails
+              AND IsConverted = FALSE
+            WITH SYSTEM_MODE
+        ]) {
+            if (String.isNotBlank(l.Email)) {
+                String key = l.Email.trim().toLowerCase();
+                leadCounts.put(key, (leadCounts.containsKey(key) ? leadCounts.get(key) : 0) + 1);
+            }
+        }
+
+        for (String emailKey : emails) {
+            Integer cCount = contactCounts.containsKey(emailKey) ? contactCounts.get(emailKey) : 0;
+            Integer lCount = leadCounts.containsKey(emailKey) ? leadCounts.get(emailKey) : 0;
+            DuplicateWarningInfo info = new DuplicateWarningInfo();
+            if (cCount > 0 || lCount > 0) {
+                info.isDuplicate = true;
+                info.warningText = (
+                    'Matching email exists in CRM (' + cCount + ' Contact(s), ' +
+                    lCount + ' open Lead(s)). Review & merge if needed.'
+                ).left(255);
+            }
+            result.put(emailKey, info);
+        }
+        return result;
+    }
 
 
     // ==========================================
@@ -131,22 +200,10 @@ public without sharing class PublicRegistrationService {
 
         String normalizedEmail = email.trim().toLowerCase();
 
-        List<Contact> contacts = [
-            SELECT Id
-            FROM Contact
-            WHERE Email = :normalizedEmail
-            WITH SYSTEM_MODE
-            LIMIT 2
-        ];
-
-        if (contacts.isEmpty()) {
-            return new List<Id>();
-        }
-
         List<Opportunity> bookedOpps = [
             SELECT Event_Product__c
             FROM Opportunity
-            WHERE Attendee__c IN :contacts
+            WHERE Attendee__r.Email = :normalizedEmail
               AND Event_Product__c != NULL
               AND StageName IN :ACTIVE_BOOKING_STAGES
             WITH SYSTEM_MODE
@@ -236,33 +293,17 @@ public without sharing class PublicRegistrationService {
                 throw new AuraHandledException('Registration is currently unavailable.');
             }
 
-            List<Contact> matchedContacts = [
-                SELECT Id, AccountId
-                FROM Contact
-                WHERE Email = :email
+            List<Opportunity> existing = [
+                SELECT Id
+                FROM Opportunity
+                WHERE Event_Product__c = :productId
+                  AND Attendee__r.Email = :email
+                  AND StageName IN :ACTIVE_BOOKING_STAGES
                 WITH SYSTEM_MODE
-                LIMIT 2
+                LIMIT 1
             ];
-
-            if (matchedContacts.size() > 1) {
+            if (!existing.isEmpty()) {
                 return 'REQUEST_RECEIVED';
-            }
-
-            Contact existingContact = matchedContacts.isEmpty() ? null : matchedContacts[0];
-
-            if (existingContact != null) {
-                List<Opportunity> existing = [
-                    SELECT Id
-                    FROM Opportunity
-                    WHERE Event_Product__c = :productId
-                      AND Attendee__c = :existingContact.Id
-                      AND StageName IN :ACTIVE_BOOKING_STAGES
-                    WITH SYSTEM_MODE
-                    LIMIT 1
-                ];
-                if (!existing.isEmpty()) {
-                    return 'REQUEST_RECEIVED';
-                }
             }
 
             if (
@@ -271,16 +312,22 @@ public without sharing class PublicRegistrationService {
             ) {
                 return processFullEventWaitlist(
                     data,
-                    existingContact,
+                    null,
                     selectedProduct,
                     ownerId,
                     true
                 );
             }
 
-            Contact attendee = existingContact != null
-                ? existingContact
-                : findOrCreateContact(data, email, ownerId);
+            DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
+            Contact attendee = createLeadAndConvert(
+                data,
+                email,
+                selectedProduct.Id,
+                ownerId,
+                dupInfo,
+                true
+            );
 
             if (attendee == null) {
                 return 'REQUEST_RECEIVED';
@@ -296,7 +343,8 @@ public without sharing class PublicRegistrationService {
                 attendee,
                 ownerId,
                 bookingStage,
-                true
+                true,
+                dupInfo
             );
 
             if (bookingStage == CONFIRMED_STAGE) {
@@ -339,6 +387,26 @@ public without sharing class PublicRegistrationService {
         String stageName,
         Boolean isGuest
     ) {
+        return createEventBooking(
+            data,
+            selectedProduct,
+            attendee,
+            ownerId,
+            stageName,
+            isGuest,
+            null
+        );
+    }
+
+    public static Opportunity createEventBooking(
+        Map<String, Object> data,
+        Product2 selectedProduct,
+        Contact attendee,
+        Id ownerId,
+        String stageName,
+        Boolean isGuest,
+        DuplicateWarningInfo dupInfo
+    ) {
         PricebookEntry pbe = ensureStandardPricebookEntry(selectedProduct.Id);
         Id eventRegRtId = getEventRegistrationRecordTypeId();
 
@@ -355,6 +423,10 @@ public without sharing class PublicRegistrationService {
             Qualification__c = getText(data, 'qualification'),
             Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr)
         );
+        if (dupInfo != null) {
+            opp.Potential_Duplicate__c = dupInfo.isDuplicate;
+            opp.Duplicate_Warning__c = dupInfo.warningText;
+        }
         if (eventRegRtId != null) {
             opp.RecordTypeId = eventRegRtId;
         }
@@ -526,32 +598,7 @@ public without sharing class PublicRegistrationService {
         Boolean isGuest
     ) {
         String email = getText(data, 'email').toLowerCase();
-
-        if (existingContact != null) {
-            List<Opportunity> existingClosedOpps = [
-                SELECT Id
-                FROM Opportunity
-                WHERE Event_Product__c = :selectedProduct.Id
-                  AND Attendee__c = :existingContact.Id
-                  AND StageName = :LOST_STAGE
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-            if (existingClosedOpps.isEmpty()) {
-                createEventBooking(
-                    data,
-                    selectedProduct,
-                    existingContact,
-                    ownerId,
-                    LOST_STAGE,
-                    isGuest
-                );
-            }
-            addContactsToOutreachCampaign(new Set<Id>{ existingContact.Id });
-        } else {
-            upsertWaitlistLead(data, email, selectedProduct, ownerId, isGuest);
-        }
-
+        createWaitlistLead(data, email, selectedProduct, ownerId, isGuest);
         return isGuest ? 'REQUEST_RECEIVED' : 'WAITLIST_ADDED';
     }
 
@@ -573,20 +620,7 @@ public without sharing class PublicRegistrationService {
     }
 
 
-    private static void appendNoteIfMissing(
-        Lead target,
-        String eventName,
-        String note
-    ) {
-        if (String.isBlank(target.Description)) {
-            target.Description = note;
-        } else if (String.isBlank(eventName) || !target.Description.contains(eventName)) {
-            target.Description = (target.Description + '\n' + note).left(32000);
-        }
-    }
-
-
-    private static void upsertWaitlistLead(
+    private static void createWaitlistLead(
         Map<String, Object> data,
         String email,
         Product2 selectedProduct,
@@ -600,30 +634,7 @@ public without sharing class PublicRegistrationService {
             getText(data, 'yearsOfExperience')
         );
 
-        List<Lead> existingLeads = [
-            SELECT Id, LeadSource, Description
-            FROM Lead
-            WHERE Email = :email
-              AND IsConverted = FALSE
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-
-        if (!existingLeads.isEmpty()) {
-            Lead existingLead = existingLeads[0];
-            if (isGuest && !PORTAL_FOLLOWUP_LEAD_SOURCES.contains(existingLead.LeadSource)) {
-                return;
-            }
-            if (String.isBlank(existingLead.LeadSource)) {
-                existingLead.LeadSource = WAITLIST_LEAD_SOURCE;
-            }
-            appendNoteIfMissing(existingLead, selectedProduct.Name, note);
-            Database.update(
-                existingLead,
-                isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
-            );
-            return;
-        }
+        DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
 
         String firstName = getText(data, 'firstName');
         String lastName = getText(data, 'lastName');
@@ -639,19 +650,23 @@ public without sharing class PublicRegistrationService {
             Title = getText(data, 'jobTitle'),
             LeadSource = WAITLIST_LEAD_SOURCE,
             Status = OPEN_LEAD_STATUS,
+            Event_Product__c = selectedProduct.Id,
+            Potential_Duplicate__c = dupInfo.isDuplicate,
+            Duplicate_Warning__c = dupInfo.warningText,
             Description = note
         );
         Database.insert(
             waitlistLead,
+            allowDuplicateDmlOptions(),
             isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
         );
     }
 
 
     /**
-     * Option 1 (Hybrid): Creates or updates unconverted 'VIP Rejected' Leads for
-     * first-time attendees whose VIP Opportunity was rejected (no prior Confirmed/Approved
-     * history). Never rolls back VIP rejection on error.
+     * Option B: Creates one unconverted 'VIP Rejected' Lead per rejected VIP
+     * Opportunity, flagged with soft duplicate warning metadata. Never rolls back
+     * VIP rejection on error.
      */
     public static void createLeadsForRejectedVIPs(List<Opportunity> rejectedOpps) {
         if (rejectedOpps == null || rejectedOpps.isEmpty()) {
@@ -660,25 +675,13 @@ public without sharing class PublicRegistrationService {
 
         try {
             Set<Id> oppIds = new Set<Id>();
-            Set<Id> contactIds = new Set<Id>();
             for (Opportunity opp : rejectedOpps) {
-                if (opp.Id != null) oppIds.add(opp.Id);
-                if (opp.Attendee__c != null) contactIds.add(opp.Attendee__c);
+                if (opp.Id != null) {
+                    oppIds.add(opp.Id);
+                }
             }
-            if (oppIds.isEmpty() || contactIds.isEmpty()) {
+            if (oppIds.isEmpty()) {
                 return;
-            }
-
-            Set<Id> establishedContactIds = new Set<Id>();
-            for (Opportunity pastBooked : [
-                SELECT Attendee__c
-                FROM Opportunity
-                WHERE Attendee__c IN :contactIds
-                  AND Event_Product__c != NULL
-                  AND StageName IN ('Confirmed', 'Approved')
-                WITH SYSTEM_MODE
-            ]) {
-                establishedContactIds.add(pastBooked.Attendee__c);
             }
 
             List<Opportunity> detailedOpps = [
@@ -700,7 +703,6 @@ public without sharing class PublicRegistrationService {
                 FROM Opportunity
                 WHERE Id IN :oppIds
                   AND Attendee__c != NULL
-                  AND Attendee__c NOT IN :establishedContactIds
                 WITH SYSTEM_MODE
             ];
 
@@ -735,22 +737,10 @@ public without sharing class PublicRegistrationService {
                   ]);
 
             Id fallbackOwnerId = resolveInternalOwnerId(null);
-
-            Map<String, Lead> openLeadsByEmail = new Map<String, Lead>();
-            for (Lead l : [
-                SELECT Id, Email, LeadSource, Description
-                FROM Lead
-                WHERE Email IN :emails
-                  AND IsConverted = FALSE
-                WITH SYSTEM_MODE
-            ]) {
-                if (String.isNotBlank(l.Email)) {
-                    openLeadsByEmail.put(l.Email.trim().toLowerCase(), l);
-                }
-            }
-
-            Map<String, Lead> leadsToInsertByEmail = new Map<String, Lead>();
-            Map<Id, Lead> leadsToUpdateById = new Map<Id, Lead>();
+            Map<String, DuplicateWarningInfo> warningsByEmail = buildDuplicateWarnings(emails);
+            Database.DmlOptions dmlOpts = allowDuplicateDmlOptions();
+            dmlOpts.optAllOrNone = false;
+            List<Lead> leadsToInsert = new List<Lead>();
 
             for (Opportunity opp : detailedOpps) {
                 if (opp.Attendee__r == null || String.isBlank(opp.Attendee__r.Email)) {
@@ -763,23 +753,6 @@ public without sharing class PublicRegistrationService {
                     ? String.valueOf(opp.Years_of_Experience__c.stripTrailingZeros())
                     : '';
                 String note = buildOutreachNote('VIP request rejected', eventName, qualification, experience);
-
-                if (openLeadsByEmail.containsKey(email)) {
-                    Lead existing = openLeadsByEmail.get(email);
-                    if (PORTAL_FOLLOWUP_LEAD_SOURCES.contains(existing.LeadSource) || String.isBlank(existing.LeadSource)) {
-                        if (String.isBlank(existing.LeadSource)) {
-                            existing.LeadSource = VIP_REJECTED_LEAD_SOURCE;
-                        }
-                        appendNoteIfMissing(existing, eventName, note);
-                        leadsToUpdateById.put(existing.Id, existing);
-                    }
-                    continue;
-                }
-
-                if (leadsToInsertByEmail.containsKey(email)) {
-                    appendNoteIfMissing(leadsToInsertByEmail.get(email), eventName, note);
-                    continue;
-                }
 
                 Id creatorId = opp.Event_Product__r != null ? opp.Event_Product__r.CreatedById : null;
                 Id leadOwnerId = (creatorId != null && activeCreators.containsKey(creatorId))
@@ -797,7 +770,8 @@ public without sharing class PublicRegistrationService {
                     ? opp.Submitted_Job_Title__c
                     : opp.Attendee__r.Title;
 
-                leadsToInsertByEmail.put(email, new Lead(
+                DuplicateWarningInfo dupInfo = warningsByEmail.get(email);
+                Lead rejectedLead = new Lead(
                     OwnerId = leadOwnerId,
                     FirstName = firstName,
                     LastName = lastName,
@@ -807,114 +781,24 @@ public without sharing class PublicRegistrationService {
                     Title = String.isBlank(title) ? null : title.left(128),
                     LeadSource = VIP_REJECTED_LEAD_SOURCE,
                     Status = OPEN_LEAD_STATUS,
+                    Event_Product__c = opp.Event_Product__c,
+                    Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+                    Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
                     Description = note
-                ));
+                );
+                leadsToInsert.add(rejectedLead);
             }
 
-            if (!leadsToInsertByEmail.isEmpty()) {
+            if (!leadsToInsert.isEmpty()) {
                 logSaveErrors(
                     'Rejected VIP Lead insert',
-                    Database.insert(leadsToInsertByEmail.values(), false, AccessLevel.SYSTEM_MODE)
-                );
-            }
-            if (!leadsToUpdateById.isEmpty()) {
-                logSaveErrors(
-                    'Rejected VIP Lead update',
-                    Database.update(leadsToUpdateById.values(), false, AccessLevel.SYSTEM_MODE)
+                    Database.insert(leadsToInsert, dmlOpts, AccessLevel.SYSTEM_MODE)
                 );
             }
         } catch (Exception ex) {
             System.debug(
                 LoggingLevel.ERROR,
                 'Rejected VIP Lead creation failed: ' + ex.getMessage()
-            );
-        }
-    }
-
-
-    public static void closePortalFollowUpLeads(Set<Id> contactIds) {
-        if (contactIds == null || contactIds.isEmpty()) {
-            return;
-        }
-
-        try {
-            Map<String, Contact> contactsByEmail = new Map<String, Contact>();
-            for (Contact c : [
-                SELECT Id, AccountId, Email
-                FROM Contact
-                WHERE Id IN :contactIds
-                  AND Email != NULL
-                WITH SYSTEM_MODE
-            ]) {
-                contactsByEmail.put(c.Email.trim().toLowerCase(), c);
-            }
-            if (contactsByEmail.isEmpty()) {
-                return;
-            }
-
-            List<Lead> openPortalLeads = [
-                SELECT Id, Email
-                FROM Lead
-                WHERE Email IN :contactsByEmail.keySet()
-                  AND IsConverted = FALSE
-                  AND LeadSource IN :PORTAL_FOLLOWUP_LEAD_SOURCES
-                WITH SYSTEM_MODE
-            ];
-            if (openPortalLeads.isEmpty()) {
-                return;
-            }
-
-            LeadStatus convertedStatus = [
-                SELECT MasterLabel
-                FROM LeadStatus
-                WHERE IsConverted = TRUE
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-
-            List<Database.LeadConvert> conversions = new List<Database.LeadConvert>();
-            for (Lead openLead : openPortalLeads) {
-                if (String.isBlank(openLead.Email)) {
-                    continue;
-                }
-                Contact targetContact = contactsByEmail.get(openLead.Email.trim().toLowerCase());
-                if (targetContact == null) {
-                    continue;
-                }
-
-                Database.LeadConvert lc = new Database.LeadConvert();
-                lc.setLeadId(openLead.Id);
-                if (targetContact.AccountId != null) {
-                    lc.setAccountId(targetContact.AccountId);
-                    lc.setContactId(targetContact.Id);
-                }
-                lc.setConvertedStatus(convertedStatus.MasterLabel);
-                lc.setDoNotCreateOpportunity(true);
-                lc.setSendNotificationEmail(false);
-                conversions.add(lc);
-            }
-
-            if (!conversions.isEmpty()) {
-                List<Database.LeadConvertResult> results = Database.convertLead(
-                    conversions,
-                    false,
-                    AccessLevel.SYSTEM_MODE
-                );
-                for (Database.LeadConvertResult lcr : results) {
-                    if (!lcr.isSuccess()) {
-                        for (Database.Error err : lcr.getErrors()) {
-                            System.debug(
-                                LoggingLevel.ERROR,
-                                'Follow-up Lead auto-close error: ' + err.getMessage()
-                            );
-                        }
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            System.debug(
-                LoggingLevel.ERROR,
-                'Follow-up Lead auto-close failed: ' + ex.getMessage()
             );
         }
     }
@@ -1048,59 +932,37 @@ public without sharing class PublicRegistrationService {
     // 5. FIND OR CREATE CONTACT
     // ==========================================
 
-    private static Contact findOrCreateContact(
+    public static Contact createLeadAndConvert(
         Map<String, Object> data,
         String email,
-        Id ownerId
+        Id productId,
+        Id ownerId,
+        DuplicateWarningInfo dupInfo,
+        Boolean isGuest
     ) {
-        List<Contact> contacts = [
-            SELECT Id, AccountId
-            FROM Contact
-            WHERE Email = :email
-            WITH SYSTEM_MODE
-            LIMIT 2
-        ];
+        String firstName = getText(data, 'firstName');
+        String lastName = getText(data, 'lastName');
+        String company = getText(data, 'company');
 
-        if (contacts.size() > 1) {
-            return null;
+        Lead candidate = new Lead(
+            OwnerId = ownerId,
+            FirstName = firstName,
+            LastName = lastName,
+            Email = email,
+            Phone = getText(data, 'phone'),
+            Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
+            Title = getText(data, 'jobTitle'),
+            Event_Product__c = productId,
+            Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+            Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null
+        );
+        if (!isGuest && !Schema.sObjectType.Lead.isCreateable()) {
+            throw new AuraHandledException('Insufficient permissions to create Lead.');
         }
+        AccessLevel mode = isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE;
+        Database.insert(candidate, allowDuplicateDmlOptions(), mode);
 
-        if (!contacts.isEmpty()) {
-            return contacts[0];
-        }
-
-        List<Lead> existingLeads = [
-            SELECT Id, LeadSource
-            FROM Lead
-            WHERE Email = :email
-              AND IsConverted = FALSE
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-
-        Lead candidate;
-
-        if (!existingLeads.isEmpty()) {
-            if (!PORTAL_FOLLOWUP_LEAD_SOURCES.contains(existingLeads[0].LeadSource)) {
-                return null;
-            }
-            candidate = existingLeads[0];
-        } else {
-            candidate = new Lead(
-                OwnerId = ownerId,
-                FirstName = getText(data, 'firstName'),
-                LastName = getText(data, 'lastName'),
-                Email = email,
-                Phone = getText(data, 'phone'),
-                Company = String.isBlank(getText(data, 'company'))
-                    ? getText(data, 'firstName') + ' ' + getText(data, 'lastName')
-                    : getText(data, 'company'),
-                Title = getText(data, 'jobTitle')
-            );
-            insert as system candidate;
-        }
-
-        LeadStatus convertedStatus = [
+        List<LeadStatus> convertedStatuses = [
             SELECT MasterLabel
             FROM LeadStatus
             WHERE IsConverted = TRUE
@@ -1110,19 +972,30 @@ public without sharing class PublicRegistrationService {
 
         Database.LeadConvert conversion = new Database.LeadConvert();
         conversion.setLeadId(candidate.Id);
-        conversion.setConvertedStatus(convertedStatus.MasterLabel);
+        conversion.setConvertedStatus(convertedStatuses[0].MasterLabel);
         conversion.setOwnerId(ownerId);
         conversion.setDoNotCreateOpportunity(true);
         conversion.setSendNotificationEmail(false);
+        conversion.setBypassAccountDedupeCheck(true);
+        conversion.setBypassContactDedupeCheck(true);
 
         Database.LeadConvertResult result = Database.convertLead(
             conversion,
             false,
-            AccessLevel.SYSTEM_MODE
+            isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
         );
 
         if (!result.isSuccess()) {
-            throw new AuraHandledException('Unable to process the attendee record.');
+            String errDetail = result.getErrors().isEmpty()
+                ? 'Unknown conversion error'
+                : result.getErrors()[0].getStatusCode() + ': ' + result.getErrors()[0].getMessage();
+            System.debug(LoggingLevel.ERROR, 'Lead conversion failed: ' + errDetail);
+            String msg = Test.isRunningTest()
+                ? 'Unable to process the attendee record (' + errDetail + ').'
+                : 'Unable to process the attendee record.';
+            AuraHandledException ahe = new AuraHandledException(msg);
+            ahe.setMessage(msg);
+            throw ahe;
         }
 
         return [

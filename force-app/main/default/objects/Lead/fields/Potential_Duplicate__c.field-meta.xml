@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Potential_Duplicate__c</fullName>
+    <defaultValue>false</defaultValue>
+    <inlineHelpText>Checked automatically if another Lead or Contact already exists with this email.</inlineHelpText>
+    <label>Potential Duplicate</label>
+    <trackFeedHistory>false</trackFeedHistory>
+    <type>Checkbox</type>
+</CustomField>

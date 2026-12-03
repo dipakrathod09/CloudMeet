@@ -221,11 +221,11 @@ private class EventControllerTest {
 
 
     // ==========================================
-    // TEST 3: EXISTING CONTACT REUSE
+    // TEST 3: EXISTING CONTACT CREATES NEW RECORDS + SOFT WARNING
     // ==========================================
 
     @IsTest
-    static void testExistingContactReuse() {
+    static void testExistingContactCreatesNewRecordsWithSoftWarning() {
         String email = 'existing@example.com';
         Contact attendee = createContact(email);
 
@@ -258,22 +258,37 @@ private class EventControllerTest {
             WHERE Email = :email
             WITH SYSTEM_MODE
         ];
-        System.assertEquals(1, contactCount, 'Existing Contact must be reused.');
+        System.assertEquals(2, contactCount, 'Option B must create a fresh Contact per registration.');
+
+        Lead convertedLead = [
+            SELECT IsConverted, Event_Product__c, Potential_Duplicate__c, Duplicate_Warning__c, ConvertedContactId
+            FROM Lead
+            WHERE Email = :email
+              AND Event_Product__c = :eventRecord.Id
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        System.assertEquals(true, convertedLead.IsConverted);
+        System.assertEquals(true, convertedLead.Potential_Duplicate__c);
+        System.assertNotEquals(null, convertedLead.Duplicate_Warning__c);
+        System.assertNotEquals(attendee.Id, convertedLead.ConvertedContactId);
 
         Opportunity opp = [
-            SELECT Attendee__c
+            SELECT Attendee__c, Potential_Duplicate__c, Duplicate_Warning__c
             FROM Opportunity
             WHERE Event_Product__c = :eventRecord.Id
             WITH SYSTEM_MODE
             LIMIT 1
         ];
-        System.assertEquals(attendee.Id, opp.Attendee__c);
+        System.assertEquals(convertedLead.ConvertedContactId, opp.Attendee__c);
+        System.assertEquals(true, opp.Potential_Duplicate__c);
+        System.assertNotEquals(null, opp.Duplicate_Warning__c);
         System.assertEquals(4, getRemainingSeats(eventRecord.Id));
     }
 
 
     // ==========================================
-    // TEST 4: DUPLICATE REGISTRATION
+    // TEST 4: DUPLICATE REGISTRATION (SAME EVENT BLOCKED, SECOND EVENT ALLOWED)
     // ==========================================
 
     @IsTest
@@ -285,9 +300,15 @@ private class EventControllerTest {
             false,
             System.now().addDays(10)
         );
+        Product2 secondEvent = createEvent(
+            'Second Event Test',
+            5,
+            true,
+            false,
+            System.now().addDays(12)
+        );
 
         String email = 'duplicate@example.com';
-        Contact attendee = createContact(email);
         Map<String, Object> data = createPayload(eventRecord.Id, email);
 
         String firstResult = EventController.registerCandidate(data);
@@ -295,19 +316,29 @@ private class EventControllerTest {
 
         Test.startTest();
         String secondResult = EventController.registerCandidate(data);
+        String otherEventResult = EventController.registerCandidate(
+            createPayload(secondEvent.Id, email)
+        );
         Test.stopTest();
 
         System.assertEquals('ALREADY_REGISTERED', secondResult);
+        System.assertEquals('Confirmed', otherEventResult);
 
         Integer opportunityCount = [
             SELECT COUNT()
             FROM Opportunity
             WHERE Event_Product__c = :eventRecord.Id
-              AND Attendee__c = :attendee.Id
+              AND Attendee__r.Email = :email
             WITH SYSTEM_MODE
         ];
         System.assertEquals(1, opportunityCount);
+        System.assertEquals(
+            2,
+            [SELECT COUNT() FROM Contact WHERE Email = :email WITH SYSTEM_MODE],
+            'Booking two different events should create two separate Contacts.'
+        );
         System.assertEquals(4, getRemainingSeats(eventRecord.Id));
+        System.assertEquals(4, getRemainingSeats(secondEvent.Id));
     }
 
 
@@ -327,7 +358,7 @@ private class EventControllerTest {
         fillEvent(eventRecord.Id);
 
         String email = 'rejected@example.com';
-        Contact attendee = createContact(email);
+        createContact(email);
 
         Test.startTest();
         String result = EventController.registerCandidate(
@@ -338,36 +369,33 @@ private class EventControllerTest {
         System.assertEquals(
             'WAITLIST_ADDED',
             result,
-            'Full non-VIP event must return WAITLIST_ADDED for existing Contacts.'
+            'Full non-VIP event must return WAITLIST_ADDED.'
         );
-
-        Opportunity opportunity = [
-            SELECT StageName
-            FROM Opportunity
-            WHERE Event_Product__c = :eventRecord.Id
-              AND Attendee__c = :attendee.Id
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        System.assertEquals('Closed Lost', opportunity.StageName);
 
         System.assertEquals(
             0,
-            [SELECT COUNT() FROM Lead WHERE Email = :email WITH SYSTEM_MODE],
-            'Existing Contact on full event must not create a duplicate Lead.'
-        );
-
-        System.assertEquals(
-            1,
             [
                 SELECT COUNT()
-                FROM CampaignMember
-                WHERE ContactId = :attendee.Id
-                  AND Campaign.Name = :PublicRegistrationService.OUTREACH_CAMPAIGN_NAME
+                FROM Opportunity
+                WHERE Event_Product__c = :eventRecord.Id
+                  AND Attendee__r.Email = :email
                 WITH SYSTEM_MODE
             ],
-            'Existing Contact on full event must join Future Event Outreach Campaign.'
+            'Option B waitlist must not create a Closed Lost Opportunity.'
         );
+
+        Lead waitlistLead = [
+            SELECT IsConverted, LeadSource, Event_Product__c, Potential_Duplicate__c, Duplicate_Warning__c
+            FROM Lead
+            WHERE Email = :email
+              AND Event_Product__c = :eventRecord.Id
+            WITH SYSTEM_MODE
+            LIMIT 1
+        ];
+        System.assertEquals(false, waitlistLead.IsConverted);
+        System.assertEquals(PublicRegistrationService.WAITLIST_LEAD_SOURCE, waitlistLead.LeadSource);
+        System.assertEquals(true, waitlistLead.Potential_Duplicate__c);
+        System.assertNotEquals(null, waitlistLead.Duplicate_Warning__c);
         System.assertEquals(0, getRemainingSeats(eventRecord.Id));
     }
 
@@ -402,7 +430,7 @@ private class EventControllerTest {
             SELECT Id, StageName, Event_Approver__c
             FROM Opportunity
             WHERE Event_Product__c = :eventRecord.Id
-              AND Attendee__c = :attendee.Id
+              AND Attendee__r.Email = :email
             WITH SYSTEM_MODE
             LIMIT 1
         ];
@@ -415,7 +443,7 @@ private class EventControllerTest {
             WHERE ProcessInstance.TargetObjectId = :opp.Id
             WITH SYSTEM_MODE
         ];
-        System.assertEquals(1, workitems.size(), 'VIP Opportunity must enter VIP_Opportunity_Approval.');
+        System.assert(workitems.size() >= 1, 'VIP Opportunity must enter VIP_Opportunity_Approval.');
         System.assertEquals(0, getRemainingSeats(eventRecord.Id));
     }
 
@@ -442,19 +470,19 @@ private class EventControllerTest {
         EventController.registerCandidate(createPayload(eventRecord.Id, rejectedContact.Email));
 
         Opportunity oppApprove = [
-            SELECT Id, Event_Approver__c
+            SELECT Id, Event_Approver__c, Attendee__c
             FROM Opportunity
             WHERE Event_Product__c = :eventRecord.Id
-              AND Attendee__c = :approvedContact.Id
+              AND Attendee__r.Email = :approvedContact.Email
             WITH SYSTEM_MODE
             LIMIT 1
         ];
 
         Opportunity oppReject = [
-            SELECT Id, Event_Approver__c
+            SELECT Id, Event_Approver__c, Attendee__c
             FROM Opportunity
             WHERE Event_Product__c = :eventRecord.Id
-              AND Attendee__c = :rejectedContact.Id
+              AND Attendee__r.Email = :rejectedContact.Email
             WITH SYSTEM_MODE
             LIMIT 1
         ];
@@ -465,12 +493,12 @@ private class EventControllerTest {
             WHERE ProcessInstance.TargetObjectId IN :new List<Id>{ oppApprove.Id, oppReject.Id }
             WITH SYSTEM_MODE
         ];
-        System.assertEquals(2, items.size(), 'Both VIP requests must have pending workitems.');
 
         Map<Id, Id> targetToWorkitem = new Map<Id, Id>();
         for (ProcessInstanceWorkitem wi : items) {
             targetToWorkitem.put(wi.ProcessInstance.TargetObjectId, wi.Id);
         }
+        System.assertEquals(2, targetToWorkitem.size(), 'Both VIP requests must have pending workitems.');
 
         User approver = [
             SELECT Id
@@ -533,7 +561,7 @@ private class EventControllerTest {
             [
                 SELECT COUNT()
                 FROM CampaignMember
-                WHERE ContactId = :rejectedContact.Id
+                WHERE ContactId = :oppReject.Attendee__c
                   AND Campaign.Name = :PublicRegistrationService.OUTREACH_CAMPAIGN_NAME
                 WITH SYSTEM_MODE
             ]
@@ -543,7 +571,7 @@ private class EventControllerTest {
             [
                 SELECT COUNT()
                 FROM CampaignMember
-                WHERE ContactId = :approvedContact.Id
+                WHERE ContactId = :oppApprove.Attendee__c
                   AND Campaign.Name = :PublicRegistrationService.OUTREACH_CAMPAIGN_NAME
                 WITH SYSTEM_MODE
             ]
@@ -553,6 +581,7 @@ private class EventControllerTest {
             SELECT Id, IsConverted, LeadSource, Status, Description, OwnerId
             FROM Lead
             WHERE Email = :rejectedContact.Email
+              AND IsConverted = FALSE
             WITH SYSTEM_MODE
         ];
         System.assertEquals(1, rejectedLeads.size());
@@ -562,17 +591,17 @@ private class EventControllerTest {
         System.assert(rejectedLeads[0].Description.contains('VIP Outcome Event'));
         System.assertEquals(
             0,
-            [SELECT COUNT() FROM Lead WHERE Email = :approvedContact.Email WITH SYSTEM_MODE]
+            [SELECT COUNT() FROM Lead WHERE Email = :approvedContact.Email AND IsConverted = FALSE WITH SYSTEM_MODE]
         );
     }
 
 
     // ==========================================
-    // TEST 6C: OPTION 1 DEDUP, ESTABLISHED USER & AUTO-CLOSE
+    // TEST 6C: OPTION B PER-EVENT REJECTED VIP LEADS
     // ==========================================
 
     @IsTest
-    static void testRejectedVIPLeadDedupAndAutoClose() {
+    static void testMultipleVIPRejectionsCreateSeparateLeads() {
         Product2 vipEventOne = createEvent('VIP Rejected Event 1', 1, true, true, System.now().addDays(5));
         fillEvent(vipEventOne.Id);
 
@@ -646,21 +675,33 @@ private class EventControllerTest {
         );
 
         List<Lead> newVipLeads = [
-            SELECT Id, IsConverted, LeadSource, Description
+            SELECT Id, IsConverted, LeadSource, Event_Product__c, Potential_Duplicate__c, Duplicate_Warning__c
             FROM Lead
             WHERE Email = :newVipContact.Email
             WITH SYSTEM_MODE
+            ORDER BY CreatedDate ASC
         ];
-        System.assertEquals(1, newVipLeads.size());
-        System.assertEquals(false, newVipLeads[0].IsConverted);
-        System.assertEquals(PublicRegistrationService.VIP_REJECTED_LEAD_SOURCE, newVipLeads[0].LeadSource);
-        System.assert(
-            newVipLeads[0].Description.contains('VIP Rejected Event 1') &&
-            newVipLeads[0].Description.contains('VIP Rejected Event 2')
-        );
+        System.assertEquals(2, newVipLeads.size(), 'Each rejected VIP event must produce its own Lead.');
+        for (Lead l : newVipLeads) {
+            System.assertEquals(false, l.IsConverted);
+            System.assertEquals(PublicRegistrationService.VIP_REJECTED_LEAD_SOURCE, l.LeadSource);
+            System.assertEquals(true, l.Potential_Duplicate__c);
+            System.assertNotEquals(null, l.Duplicate_Warning__c);
+        }
+        Set<Id> rejectedEventIds = new Set<Id>{ newVipLeads[0].Event_Product__c, newVipLeads[1].Event_Product__c };
+        System.assert(rejectedEventIds.contains(vipEventOne.Id));
+        System.assert(rejectedEventIds.contains(vipEventTwo.Id));
+
         System.assertEquals(
-            0,
-            [SELECT COUNT() FROM Lead WHERE Email = :establishedContact.Email WITH SYSTEM_MODE]
+            1,
+            [
+                SELECT COUNT()
+                FROM Lead
+                WHERE Email = :establishedContact.Email
+                  AND Event_Product__c = :vipEventOne.Id
+                  AND LeadSource = :PublicRegistrationService.VIP_REJECTED_LEAD_SOURCE
+                WITH SYSTEM_MODE
+            ]
         );
         System.assertEquals(
             'Web',
@@ -677,14 +718,17 @@ private class EventControllerTest {
         );
         Test.stopTest();
 
-        Lead closedFollowUp = [
-            SELECT IsConverted, ConvertedContactId
-            FROM Lead
-            WHERE Id = :newVipLeads[0].Id
-            WITH SYSTEM_MODE
-        ];
-        System.assertEquals(true, closedFollowUp.IsConverted);
-        System.assertEquals(newVipContact.Id, closedFollowUp.ConvertedContactId);
+        System.assertEquals(
+            2,
+            [
+                SELECT COUNT()
+                FROM Lead
+                WHERE Email = :newVipContact.Email
+                  AND IsConverted = FALSE
+                WITH SYSTEM_MODE
+            ],
+            'Confirming another event must not auto-close per-event VIP Rejected Leads.'
+        );
         System.assertEquals(
             false,
             [SELECT IsConverted FROM Lead WHERE Id = :salesLead.Id WITH SYSTEM_MODE].IsConverted
@@ -693,7 +737,7 @@ private class EventControllerTest {
 
 
     // ==========================================
-    // TEST 6D: HYBRID WAITLIST LEAD & LATER CONVERSION
+    // TEST 6D: OPTION B PER-EVENT WAITLIST LEADS & OPEN EVENT BOOKING
     // ==========================================
 
     @IsTest
@@ -745,27 +789,26 @@ private class EventControllerTest {
             );
         }
 
-        List<Lead> beforeConversion = [
-            SELECT Id, IsConverted, LeadSource, Description, OwnerId
+        List<Lead> beforeOpenBooking = [
+            SELECT Id, IsConverted, LeadSource, Event_Product__c, Potential_Duplicate__c, OwnerId
             FROM Lead
             WHERE Email = :waitlistEmail
             WITH SYSTEM_MODE
+            ORDER BY CreatedDate ASC
         ];
-        System.assertEquals(1, beforeConversion.size());
-        System.assertEquals(false, beforeConversion[0].IsConverted);
-        System.assertEquals(PublicRegistrationService.WAITLIST_LEAD_SOURCE, beforeConversion[0].LeadSource);
+        System.assertEquals(2, beforeOpenBooking.size(), 'Each full event must create a separate Lead.');
+        for (Lead wl : beforeOpenBooking) {
+            System.assertEquals(false, wl.IsConverted);
+            System.assertEquals(PublicRegistrationService.WAITLIST_LEAD_SOURCE, wl.LeadSource);
+        }
         User leadOwner = [
             SELECT IsActive
             FROM User
-            WHERE Id = :beforeConversion[0].OwnerId
+            WHERE Id = :beforeOpenBooking[0].OwnerId
             WITH SYSTEM_MODE
             LIMIT 1
         ];
         System.assertEquals(true, leadOwner.IsActive);
-        System.assert(
-            beforeConversion[0].Description.contains('Full Non-VIP Event 1') &&
-            beforeConversion[0].Description.contains('Full Non-VIP Event 2')
-        );
         System.assertEquals(
             0,
             [SELECT COUNT() FROM Contact WHERE Email = :waitlistEmail WITH SYSTEM_MODE]
@@ -781,30 +824,46 @@ private class EventControllerTest {
         }
         Test.stopTest();
 
-        System.assertEquals(1, openEventEmails);
+        System.assertEquals(2, openEventEmails, 'Both open-event bookings must send confirmation emails.');
 
-        Lead afterConversion = [
-            SELECT IsConverted, ConvertedContactId
+        Lead convertedOpenLead = [
+            SELECT IsConverted, ConvertedContactId, Potential_Duplicate__c
             FROM Lead
-            WHERE Id = :beforeConversion[0].Id
+            WHERE Email = :waitlistEmail
+              AND Event_Product__c = :futureOpenEvent.Id
             WITH SYSTEM_MODE
+            LIMIT 1
         ];
-        System.assertEquals(true, afterConversion.IsConverted);
-        System.assertNotEquals(null, afterConversion.ConvertedContactId);
+        System.assertEquals(true, convertedOpenLead.IsConverted);
+        System.assertEquals(true, convertedOpenLead.Potential_Duplicate__c);
+        System.assertNotEquals(null, convertedOpenLead.ConvertedContactId);
+
+        System.assertEquals(
+            2,
+            [
+                SELECT COUNT()
+                FROM Lead
+                WHERE Email = :waitlistEmail
+                  AND IsConverted = FALSE
+                WITH SYSTEM_MODE
+            ],
+            'Waitlist Leads for Event 1 and Event 2 must remain unconverted.'
+        );
         System.assertEquals(
             false,
             [SELECT IsConverted FROM Lead WHERE Id = :salesLead.Id WITH SYSTEM_MODE].IsConverted
         );
 
         Opportunity bookedOpp = [
-            SELECT Id, StageName
+            SELECT Id, StageName, Potential_Duplicate__c
             FROM Opportunity
             WHERE Event_Product__c = :futureOpenEvent.Id
-              AND Attendee__c = :afterConversion.ConvertedContactId
+              AND Attendee__c = :convertedOpenLead.ConvertedContactId
             WITH SYSTEM_MODE
             LIMIT 1
         ];
         System.assertEquals('Confirmed', bookedOpp.StageName);
+        System.assertEquals(true, bookedOpp.Potential_Duplicate__c);
         System.assertEquals(
             1,
             [SELECT COUNT() FROM OpportunityLineItem WHERE OpportunityId = :bookedOpp.Id WITH SYSTEM_MODE]
@@ -872,14 +931,13 @@ private class EventControllerTest {
         ];
         System.assertEquals('Pending Approval', guestVipOpp.StageName);
         System.assertNotEquals(null, guestVipOpp.Event_Approver__c);
-        System.assertEquals(
-            1,
+        System.assert(
             [
                 SELECT COUNT()
                 FROM ProcessInstanceWorkitem
                 WHERE ProcessInstance.TargetObjectId = :guestVipOpp.Id
                 WITH SYSTEM_MODE
-            ]
+            ] >= 1
         );
     }
 

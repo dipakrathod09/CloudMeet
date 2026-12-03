@@ -10,6 +10,9 @@
     <columns>LEAD.STATUS</columns>
     <columns>LEAD.CREATED_DATE</columns>
     <columns>CORE.USERS.ALIAS</columns>
+    <columns>Event_Product__c</columns>
+    <columns>Potential_Duplicate__c</columns>
+    <columns>Duplicate_Warning__c</columns>
     <filterScope>Everything</filterScope>
     <filters>
         <field>LEAD.LEAD_SOURCE</field>
