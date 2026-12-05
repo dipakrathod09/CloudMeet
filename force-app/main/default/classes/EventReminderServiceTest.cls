@@ -2,8 +2,12 @@
 private class EventReminderServiceTest {
 
     private static Contact createContact(String firstName, String email) {
+        Database.DmlOptions opts = new Database.DmlOptions();
+        opts.DuplicateRuleHeader.allowSave = true;
+        opts.optAllOrNone = true;
+
         Account acc = new Account(Name = 'Reminder Test Account ' + firstName);
-        insert as system acc;
+        Database.insert(acc, opts, AccessLevel.SYSTEM_MODE);
 
         Contact con = new Contact(
             FirstName = firstName,
@@ -11,7 +15,7 @@ private class EventReminderServiceTest {
             Email = email,
             AccountId = acc.Id
         );
-        insert as system con;
+        Database.insert(con, opts, AccessLevel.SYSTEM_MODE);
         return con;
     }
 

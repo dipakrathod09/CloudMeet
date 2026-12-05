@@ -48,10 +48,14 @@ private class EventControllerTest {
 
 
     private static Contact createContact(String email) {
+        Database.DmlOptions opts = new Database.DmlOptions();
+        opts.DuplicateRuleHeader.allowSave = true;
+        opts.optAllOrNone = true;
+
         Account accountRecord = new Account(
             Name = 'Test University'
         );
-        insert as system accountRecord;
+        Database.insert(accountRecord, opts, AccessLevel.SYSTEM_MODE);
 
         Contact contactRecord = new Contact(
             FirstName = 'Test',
@@ -59,7 +63,7 @@ private class EventControllerTest {
             Email = email,
             AccountId = accountRecord.Id
         );
-        insert as system contactRecord;
+        Database.insert(contactRecord, opts, AccessLevel.SYSTEM_MODE);
         return contactRecord;
     }
 

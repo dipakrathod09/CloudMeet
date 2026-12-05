@@ -4,28 +4,53 @@
     <description>Event Organizer - owns and manages all event-related and CRM records with full dashboard, report, and Registration Desk access. Cannot approve or change Registration Status (approver-only action).</description>
     <fieldPermissions>
         <editable>true</editable>
-        <field>Lead.Duplicate_Warning__c</field>
+        <field>Lead.Is_VIP_Request__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>Lead.Event_Product__c</field>
+        <field>Lead.Payment_URL__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>Lead.Potential_Duplicate__c</field>
+        <field>Lead.Qualification__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>Opportunity.Duplicate_Warning__c</field>
+        <field>Lead.Years_of_Experience__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>Opportunity.Potential_Duplicate__c</field>
+        <field>Opportunity.Payment_Status__c</field>
         <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Opportunity.Razorpay_Payment_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Product2.Ticket_Price__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Razorpay_Settings__mdt.Callback_Base_URL__c</field>
+        <readable>false</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Razorpay_Settings__mdt.Default_Currency__c</field>
+        <readable>false</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Razorpay_Settings__mdt.Web__c</field>
+        <readable>false</readable>
     </fieldPermissions>
     <userLicense>Salesforce</userLicense>
     <userPermissions>

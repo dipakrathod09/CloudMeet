@@ -1,11 +1,13 @@
 
 import { LightningElement, wire, track } from 'lwc';
 
-import getOpenEvents         from '@salesforce/apex/PublicRegistrationService.getOpenEvents';
-import registerCandidate     from '@salesforce/apex/EventController.registerCandidate';
-import getRegisteredEventIds from '@salesforce/apex/PublicRegistrationService.getRegisteredEventIds';
-import { refreshApex }     from '@salesforce/apex';
-import isGuest             from '@salesforce/user/isGuest';
+import getOpenEvents           from '@salesforce/apex/PublicRegistrationService.getOpenEvents';
+import registerCandidate       from '@salesforce/apex/EventController.registerCandidate';
+import getRegisteredEventIds   from '@salesforce/apex/PublicRegistrationService.getRegisteredEventIds';
+import getPendingPaymentByEmail from '@salesforce/apex/PublicRegistrationService.getPendingPaymentByEmail';
+import getPaymentStatus        from '@salesforce/apex/EventController.getPaymentStatus';
+import { refreshApex }         from '@salesforce/apex';
+import isGuest                 from '@salesforce/user/isGuest';
 
 
 // ─── DROPDOWN OPTIONS ────────────────────────────────────────────────────────
@@ -81,6 +83,9 @@ export default class RegistrationWizard extends LightningElement {
     messageType       = 'error';
     showNoEventWarning = false;
     registeredEventIds = [];   // Event IDs this email is already registered for
+    pollingPaymentStatus = false;
+    pollCount = 0;
+    maxPollCount = 15; // Poll for up to 30 seconds (15 * 2 seconds)
 
 
     // ── Dropdown option lists ──────────────────────────────────────────────────
@@ -88,6 +93,73 @@ export default class RegistrationWizard extends LightningElement {
     get jobTitleOptions()      { return JOB_TITLE_OPTIONS; }
     get qualificationOptions() { return QUALIFICATION_OPTIONS; }
     get experienceOptions()    { return EXPERIENCE_OPTIONS; }
+
+
+    // ── Lifecycle hooks ───────────────────────────────────────────────────────
+
+    connectedCallback() {
+        // Check if returning from payment gateway
+        const params = new URLSearchParams(window.location.search);
+        const razorpayLinkId = params.get('razorpay_payment_link_id');
+        const razorpayLinkStatus = params.get('razorpay_payment_link_status');
+        
+        if (razorpayLinkId) {
+            this.checkPaymentStatus(razorpayLinkId);
+            
+            // Clean URL
+            const cleanUrl = window.location.origin + window.location.pathname;
+            window.history.replaceState({}, document.title, cleanUrl);
+        }
+    }
+
+
+    // ── Payment status polling ────────────────────────────────────────────────
+
+    async checkPaymentStatus(paymentLinkId) {
+        this.pollingPaymentStatus = true;
+        this.message = 'Verifying payment...';
+        this.messageType = 'info';
+
+        try {
+            const response = await getPaymentStatus({ paymentLinkId });
+
+            if (response.status === 'CONFIRMED') {
+                this.resultStatus = 'Confirmed';
+                this.isComplete = true;
+                this.message = '';
+            } else if (response.status === 'REFUNDED') {
+                this.resultStatus = 'WAITLIST_ADDED';
+                this.message = response.message || 'Event sold out - Refund has been initiated';
+                this.messageType = 'warning';
+                this.isComplete = true;
+            } else if (response.status === 'PENDING' && this.pollCount < this.maxPollCount) {
+                // Continue polling
+                this.pollCount++;
+                setTimeout(() => {
+                    this.checkPaymentStatus(paymentLinkId);
+                }, 2000); // Poll every 2 seconds
+            } else if (response.status === 'EXPIRED') {
+                this.message = 'Payment link has expired. Please register again.';
+                this.messageType = 'error';
+            } else if (response.status === 'FAILED') {
+                this.message = 'Payment failed. Please try again.';
+                this.messageType = 'error';
+            } else {
+                this.message = response.message || 'Payment verification in progress. Please check your email.';
+                this.messageType = 'info';
+                this.resultStatus = 'REQUEST_RECEIVED';
+                this.isComplete = true;
+            }
+        } catch (error) {
+            console.error('Payment status check error:', error);
+            this.message = 'Unable to verify payment status. Please check your email or contact support.';
+            this.messageType = 'warning';
+            this.resultStatus = 'REQUEST_RECEIVED';
+            this.isComplete = true;
+        } finally {
+            this.pollingPaymentStatus = false;
+        }
+    }
 
 
     // ── Wire: Upcoming Events ─────────────────────────────────────────────────
@@ -172,6 +244,11 @@ export default class RegistrationWizard extends LightningElement {
             const unavailable      = isFull && !specialAllowed;
             const alreadyRegistered = this.registeredEventIds.includes(event.Id);
             const selected         = this.form.eventId === event.Id;
+            
+            // Price display
+            const ticketPrice = event.Ticket_Price__c;
+            const isFreeEvent = !ticketPrice || ticketPrice === 0;
+            const priceLabel = isFreeEvent ? 'Free' : `₹${ticketPrice.toLocaleString('en-IN')}`;
 
             let statusLabel, statusClass;
 
@@ -201,6 +278,8 @@ export default class RegistrationWizard extends LightningElement {
                 statusLabel,
                 statusClass,
                 cardClass,
+                priceLabel,
+                isFreeEvent,
                 disabled: alreadyRegistered || this.isSubmitting,
             };
         });
@@ -366,10 +445,38 @@ export default class RegistrationWizard extends LightningElement {
             data.email = data.email.toLowerCase();
 
             const result = await registerCandidate({ data });
+
+            // Check if result is a JSON response (payment required)
+            let paymentResponse = null;
+            try {
+                paymentResponse = JSON.parse(result);
+            } catch (e) {
+                // Not JSON, handle as normal string response
+            }
+
+            if (paymentResponse && paymentResponse.status === 'PAYMENT_REQUIRED') {
+                // Start polling for payment link creation
+                this.message = 'Creating payment link...';
+                this.messageType = 'info';
+                await this.pollForPaymentLink(data.email, data.eventId);
+                return;
+            }
+
             this.resultStatus = result;
 
             switch (result) {
                 case 'REQUEST_RECEIVED':
+                    // Check if this is for a paid event - poll for payment link
+                    const selectedEv = this.events.find(e => e.Id === data.eventId);
+                    if (selectedEv && selectedEv.Ticket_Price__c > 0) {
+                        this.message = 'Processing payment link...';
+                        this.messageType = 'info';
+                        await this.pollForPaymentLink(data.email, data.eventId);
+                    } else {
+                        this.isComplete = true;
+                    }
+                    break;
+
                 case 'Confirmed':
                 case 'Pending Approval':
                 case 'WAITLIST_ADDED':
@@ -404,8 +511,47 @@ export default class RegistrationWizard extends LightningElement {
             } catch (_) {
                 // refresh failure doesn't invalidate the registration result
             } finally {
+                if (!this.pollingPaymentStatus) {
+                    this.isSubmitting = false;
+                }
+            }
+        }
+    }
+
+
+    // ── Payment link polling ──────────────────────────────────────────────────
+
+    async pollForPaymentLink(email, eventId, attemptCount = 0) {
+        const maxAttempts = 10; // Poll for up to 20 seconds (10 * 2 seconds)
+
+        try {
+            const response = await getPendingPaymentByEmail({ email, eventId });
+
+            if (response.status === 'PAYMENT_REQUIRED' && response.paymentUrl) {
+                // Redirect to payment page
+                window.location.href = response.paymentUrl;
+            } else if (response.status === 'PENDING_CREATION' && attemptCount < maxAttempts) {
+                // Continue polling
+                await new Promise(resolve => setTimeout(resolve, 2000));
+                await this.pollForPaymentLink(email, eventId, attemptCount + 1);
+            } else if (response.status === 'ERROR' || attemptCount >= maxAttempts) {
+                this.message = 'Payment link creation is taking longer than expected. Please check your email.';
+                this.messageType = 'warning';
+                this.resultStatus = 'REQUEST_RECEIVED';
+                this.isComplete = true;
+                this.isSubmitting = false;
+            } else {
+                this.resultStatus = 'REQUEST_RECEIVED';
+                this.isComplete = true;
                 this.isSubmitting = false;
             }
+        } catch (error) {
+            console.error('Payment link polling error:', error);
+            this.message = 'Unable to create payment link. Please check your email for payment instructions.';
+            this.messageType = 'warning';
+            this.resultStatus = 'REQUEST_RECEIVED';
+            this.isComplete = true;
+            this.isSubmitting = false;
         }
     }
 

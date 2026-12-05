@@ -175,7 +175,8 @@ public without sharing class PublicRegistrationService {
                    Name,
                    Start_DateTime__c,
                    Remaining_Seats__c,
-                   Allow_Special_Requests__c
+                   Allow_Special_Requests__c,
+                   Ticket_Price__c
             FROM Product2
             WHERE RecordTypeId = :eventRtId
               AND Published__c = TRUE
@@ -214,6 +215,48 @@ public without sharing class PublicRegistrationService {
             productIds.add(opp.Event_Product__c);
         }
         return productIds;
+    }
+
+
+    // ==========================================
+    // 2B. GET PAYMENT LINK BY EMAIL AND EVENT
+    // ==========================================
+
+    @AuraEnabled
+    public static Map<String, Object> getPendingPaymentByEmail(String email, String eventId) {
+        if (String.isBlank(email) || String.isBlank(eventId)) {
+            return new Map<String, Object>{ 'status' => 'NOT_FOUND' };
+        }
+
+        String normalizedEmail = email.trim().toLowerCase();
+
+        try {
+            List<Payment__c> payments = [
+                SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Status__c
+                FROM Payment__c
+                WHERE Event_Product__c = :eventId
+                  AND Lead__r.Email = :normalizedEmail
+                  AND Status__c = 'Pending'
+                  AND Expires_At__c > :System.now()
+                WITH SYSTEM_MODE
+                ORDER BY CreatedDate DESC
+                LIMIT 1
+            ];
+
+            if (!payments.isEmpty() && String.isNotBlank(payments[0].Payment_URL__c)) {
+                return new Map<String, Object>{
+                    'status' => 'PAYMENT_REQUIRED',
+                    'paymentUrl' => payments[0].Payment_URL__c,
+                    'paymentLinkId' => payments[0].Razorpay_Payment_Link_Id__c
+                };
+            }
+
+            return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
+
+        } catch (Exception ex) {
+            System.debug(LoggingLevel.ERROR, 'getPendingPaymentByEmail error: ' + ex.getMessage());
+            return new Map<String, Object>{ 'status' => 'ERROR' };
+        }
     }
 
 
@@ -264,7 +307,8 @@ public without sharing class PublicRegistrationService {
                        Published__c,
                        Start_DateTime__c,
                        Remaining_Seats__c,
-                       Allow_Special_Requests__c
+                       Allow_Special_Requests__c,
+                       Ticket_Price__c
                 FROM Product2
                 WHERE Id = :productId
                 WITH SYSTEM_MODE
@@ -305,6 +349,143 @@ public without sharing class PublicRegistrationService {
             if (!existing.isEmpty()) {
                 return 'REQUEST_RECEIVED';
             }
+
+            // Check for existing pending payment
+            List<Payment__c> pendingPayments = [
+                SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Expires_At__c
+                FROM Payment__c
+                WHERE Event_Product__c = :productId
+                  AND Lead__r.Email = :email
+                  AND Status__c = 'Pending'
+                  AND Expires_At__c > :System.now()
+                WITH SYSTEM_MODE
+                ORDER BY CreatedDate DESC
+                LIMIT 1
+            ];
+
+            if (!pendingPayments.isEmpty()) {
+                Map<String, Object> paymentResponse = new Map<String, Object>{
+                    'status' => 'PAYMENT_REQUIRED',
+                    'paymentUrl' => pendingPayments[0].Payment_URL__c,
+                    'paymentLinkId' => pendingPayments[0].Razorpay_Payment_Link_Id__c
+                };
+                return JSON.serialize(paymentResponse);
+            }
+
+            // Check for an existing unconverted Lead already in a payment
+            // lifecycle stage for this event (prevents duplicate Leads and
+            // re-triggers payment link creation when a link is missing).
+            List<Lead> pendingLifecycleLeads = [
+                SELECT Id, Status
+                FROM Lead
+                WHERE Email = :email
+                  AND Event_Product__c = :productId
+                  AND Status IN ('Pending Payment',
+                                 'Pending VIP Approval',
+                                 'VIP Approved - Awaiting Payment')
+                  AND IsConverted = FALSE
+                WITH SYSTEM_MODE
+                ORDER BY CreatedDate DESC
+                LIMIT 1
+            ];
+
+            if (!pendingLifecycleLeads.isEmpty()) {
+                if (pendingLifecycleLeads[0].Status == 'Pending Payment') {
+                    // Re-request the payment link (covers links lost to failures)
+                    LeadHandler.publishPaymentLinkRequest(
+                        pendingLifecycleLeads[0].Id,
+                        60
+                    );
+                }
+                return 'REQUEST_RECEIVED';
+            }
+
+            // Check if this is a PAID event
+            Boolean isPaidEvent = selectedProduct.Ticket_Price__c != null && 
+                                  selectedProduct.Ticket_Price__c > 0;
+
+            // ===== PAID EVENT LOGIC =====
+            if (isPaidEvent) {
+                DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
+                
+                // Scenario 1: Event is full and NO VIP requests allowed → Waitlist
+                if (selectedProduct.Remaining_Seats__c <= 0 && 
+                    !selectedProduct.Allow_Special_Requests__c) {
+                    return processFullEventWaitlist(
+                        data,
+                        null,
+                        selectedProduct,
+                        ownerId,
+                        true
+                    );
+                }
+                
+                // Scenario 2: Event is full and VIP requests ARE allowed → VIP Approval
+                if (selectedProduct.Remaining_Seats__c <= 0 && 
+                    selectedProduct.Allow_Special_Requests__c) {
+                    
+                    String firstName = getText(data, 'firstName');
+                    String lastName = getText(data, 'lastName');
+                    String company = getText(data, 'company');
+                    String expStr = getText(data, 'yearsOfExperience');
+                    
+                    Lead vipLead = new Lead(
+                        OwnerId = ownerId,
+                        FirstName = firstName,
+                        LastName = lastName,
+                        Email = email,
+                        Phone = getText(data, 'phone'),
+                        Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
+                        Title = getText(data, 'jobTitle'),
+                        Status = 'Pending VIP Approval',
+                        LeadSource = 'Event Registration',
+                        Event_Product__c = productId,
+                        Is_VIP_Request__c = true,
+                        Qualification__c = getText(data, 'qualification'),
+                        Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr),
+                        Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+                        Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
+                        Description = 'VIP request for event: ' + selectedProduct.Name
+                    );
+                    
+                    Database.insert(vipLead, allowDuplicateDmlOptions(), AccessLevel.SYSTEM_MODE);
+                    
+                    return 'REQUEST_RECEIVED';
+                }
+                
+                // Scenario 3: Seats available → Create Lead with Pending Payment
+                String firstName = getText(data, 'firstName');
+                String lastName = getText(data, 'lastName');
+                String company = getText(data, 'company');
+                String expStr = getText(data, 'yearsOfExperience');
+                
+                Lead paymentLead = new Lead(
+                    OwnerId = ownerId,
+                    FirstName = firstName,
+                    LastName = lastName,
+                    Email = email,
+                    Phone = getText(data, 'phone'),
+                    Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
+                    Title = getText(data, 'jobTitle'),
+                    Status = 'Pending Payment',
+                    LeadSource = 'Event Registration',
+                    Event_Product__c = productId,
+                    Is_VIP_Request__c = false,
+                    Qualification__c = getText(data, 'qualification'),
+                    Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr),
+                    Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+                    Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
+                    Description = 'Pending payment for event: ' + selectedProduct.Name
+                );
+                
+                Database.insert(paymentLead, allowDuplicateDmlOptions(), AccessLevel.SYSTEM_MODE);
+                
+                // Return REQUEST_RECEIVED - LWC will poll for payment URL
+                // The LeadTrigger will create the payment link asynchronously
+                return 'REQUEST_RECEIVED';
+            }
+
+            // ===== FREE EVENT LOGIC (Original Flow) =====
 
             if (
                 selectedProduct.Remaining_Seats__c <= 0 &&

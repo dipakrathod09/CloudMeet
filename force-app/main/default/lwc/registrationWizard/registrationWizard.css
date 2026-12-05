@@ -346,3 +346,15 @@ h2 {
         gap: 6px;
     }
 }
+
+
+/* Event price styling */
+.event-price {
+    margin: 8px 0;
+    font-size: 14px;
+    color: #172b4d;
+}
+
+.event-price strong {
+    color: #0176d3;
+}

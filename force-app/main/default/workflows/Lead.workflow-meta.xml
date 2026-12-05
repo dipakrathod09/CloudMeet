@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Workflow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fieldUpdates>
+        <fullName>Set_Lead_VIP_Approved</fullName>
+        <field>Status</field>
+        <literalValue>VIP Approved - Awaiting Payment</literalValue>
+        <name>Set Lead VIP Approved</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+    <fieldUpdates>
+        <fullName>Set_Lead_VIP_Rejected_Source</fullName>
+        <field>LeadSource</field>
+        <literalValue>VIP Rejected</literalValue>
+        <name>Set Lead VIP Rejected Source</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+    <fieldUpdates>
+        <fullName>Set_Lead_VIP_Rejected_Status</fullName>
+        <field>Status</field>
+        <literalValue>Closed - Not Converted</literalValue>
+        <name>Set Lead VIP Rejected Status</name>
+        <notifyAssignee>false</notifyAssignee>
+        <operation>Literal</operation>
+        <protected>false</protected>
+        <reevaluateOnChange>false</reevaluateOnChange>
+    </fieldUpdates>
+</Workflow>
