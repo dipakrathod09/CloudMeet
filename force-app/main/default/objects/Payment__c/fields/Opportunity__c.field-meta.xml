@@ -5,7 +5,7 @@
     <label>Opportunity</label>
     <referenceTo>Opportunity</referenceTo>
     <relationshipLabel>Payments</relationshipLabel>
-    <relationshipName>Payments</relationshipName>
+    <relationshipName>Payment_Records</relationshipName>
     <required>false</required>
     <trackTrending>false</trackTrending>
     <type>Lookup</type>
