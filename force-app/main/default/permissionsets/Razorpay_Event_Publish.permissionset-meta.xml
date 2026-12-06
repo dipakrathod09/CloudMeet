@@ -28,6 +28,10 @@
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
     <pageAccesses>
+        <apexPage>EventInquiry</apexPage>
+        <enabled>true</enabled>
+    </pageAccesses>
+    <pageAccesses>
         <apexPage>RecaptchaWidget</apexPage>
         <enabled>true</enabled>
     </pageAccesses>
