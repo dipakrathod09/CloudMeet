@@ -15,6 +15,7 @@
     <navType>Standard</navType>
     <tabs>standard-home</tabs>
     <tabs>Event_Registration</tabs>
+    <tabs>Event_Check_In</tabs>
     <tabs>standard-Product2</tabs>
     <tabs>standard-Opportunity</tabs>
     <tabs>standard-Lead</tabs>

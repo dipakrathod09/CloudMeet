@@ -760,6 +760,15 @@ public without sharing class PublicRegistrationService {
             mail.setToAddresses(new List<String>{ recipientEmail });
             mail.setSubject('You\'re confirmed for the event! \uD83C\uDF89');
             mail.setPlainTextBody(body);
+            mail.setHtmlBody(EventCheckInService.buildQrPassHtml(
+                greeting,
+                'Registration Confirmed!',
+                'Great news! Your seat for ' + eventProduct.Name + ' is officially confirmed.',
+                eventProduct.Name,
+                eventDate,
+                bookingRef,
+                'Please show this QR pass at the entrance for a smooth check-in.'
+            ));
 
             if (!owes.isEmpty()) {
                 mail.setOrgWideEmailAddressId(owes[0].Id);

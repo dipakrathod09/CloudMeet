@@ -167,6 +167,15 @@ public without sharing class EventReminderService {
         mail.setToAddresses(new List<String>{ opp.Attendee__r.Email });
         mail.setSubject('Reminder: ' + opp.Event_Product__r.Name + ' is in less than 24 hours!');
         mail.setPlainTextBody(body);
+        mail.setHtmlBody(EventCheckInService.buildQrPassHtml(
+            greeting,
+            'Event Reminder: Tomorrow!',
+            'This is a friendly reminder that ' + opp.Event_Product__r.Name + ' is less than 24 hours away!',
+            opp.Event_Product__r.Name,
+            eventDate,
+            opp.Booking_Reference__c,
+            'Please keep this QR pass handy for a smooth check-in.'
+        ));
 
         if (oweId != null) {
             mail.setOrgWideEmailAddressId(oweId);

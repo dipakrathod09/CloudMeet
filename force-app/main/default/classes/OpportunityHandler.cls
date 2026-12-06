@@ -423,6 +423,17 @@ public without sharing class OpportunityHandler {
             Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
             mail.setToAddresses(new List<String>{ c.Email });
             mail.setSubject(subject);
+            if (opp.StageName == 'Approved') {
+                mail.setHtmlBody(EventCheckInService.buildQrPassHtml(
+                    greeting,
+                    'VIP Access Approved!',
+                    'Even though ' + prod.Name + ' was fully booked, our Event Coordinator has personally approved your special request.',
+                    prod.Name,
+                    eventDate,
+                    ref,
+                    'Please show this QR pass at the VIP desk.'
+                ));
+            }
             mail.setPlainTextBody(body);
             if (oweaId != null) {
                 mail.setOrgWideEmailAddressId(oweaId);

@@ -1,0 +1,122 @@
+<template>
+    <lightning-card title="Event Day Check-In" icon-name="standard:scan_card">
+        <div class="slds-p-around_medium">
+            <!-- Event Picker + Quick QR / Reference Scan -->
+            <div class="slds-grid slds-wrap slds-gutters slds-m-bottom_medium">
+                <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                    <lightning-combobox
+                        label="Select Event"
+                        placeholder="Choose an event..."
+                        value={selectedEventId}
+                        options={eventOptions}
+                        onchange={handleEventChange}>
+                    </lightning-combobox>
+                </div>
+                <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2">
+                    <div class="scan-row">
+                        <lightning-input
+                            type="text"
+                            label="Scan QR or Enter Booking Reference"
+                            placeholder="e.g. EVT-00012"
+                            value={bookingRefInput}
+                            onchange={handleBookingRefChange}
+                            onkeyup={handleBookingRefKeyUp}
+                            class="scan-input">
+                        </lightning-input>
+                        <lightning-button
+                            variant="brand"
+                            label="Check In"
+                            onclick={handleQuickCheckIn}
+                            disabled={isBusy}
+                            class="scan-btn">
+                        </lightning-button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Status Banner -->
+            <template lwc:if={bannerMessage}>
+                <div class={bannerClass} role="alert">
+                    {bannerMessage}
+                </div>
+            </template>
+
+            <!-- Live Stats -->
+            <template lwc:if={selectedEventId}>
+                <div class="stats-grid slds-m-bottom_medium">
+                    <div class="stat-card">
+                        <span class="stat-label">Confirmed</span>
+                        <span class="stat-value">{totalConfirmed}</span>
+                    </div>
+                    <div class="stat-card checked">
+                        <span class="stat-label">Checked In</span>
+                        <span class="stat-value">{totalCheckedIn}</span>
+                    </div>
+                    <div class="stat-card pending">
+                        <span class="stat-label">Remaining</span>
+                        <span class="stat-value">{totalRemaining}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-label">Turnout</span>
+                        <span class="stat-value">{turnoutPercent}%</span>
+                    </div>
+                </div>
+
+                <!-- Search Filter -->
+                <div class="slds-m-bottom_small">
+                    <lightning-input
+                        type="search"
+                        label="Filter Attendees"
+                        placeholder="Search by name, email, or booking reference..."
+                        value={searchTerm}
+                        onchange={handleSearchChange}>
+                    </lightning-input>
+                </div>
+
+                <!-- Attendee Table -->
+                <template lwc:if={filteredAttendees.length}>
+                    <div class="table-wrap">
+                        <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Attendee</th>
+                                    <th scope="col">Email</th>
+                                    <th scope="col">Booking Ref</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={filteredAttendees} for:item="row">
+                                    <tr key={row.opportunityId}>
+                                        <td><strong>{row.attendeeName}</strong></td>
+                                        <td>{row.attendeeEmail}</td>
+                                        <td><code>{row.bookingReference}</code></td>
+                                        <td>
+                                            <span class={row.badgeClass}>{row.statusLabel}</span>
+                                        </td>
+                                        <td>
+                                            <lightning-button
+                                                label={row.actionLabel}
+                                                variant={row.actionVariant}
+                                                data-id={row.opportunityId}
+                                                data-checked={row.checkedIn}
+                                                onclick={handleToggleCheckIn}
+                                                disabled={isBusy}>
+                                            </lightning-button>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </template>
+                <template lwc:else>
+                    <p class="slds-text-color_weak slds-p-vertical_medium">
+                        No confirmed attendees found for this event.
+                    </p>
+                </template>
+            </template>
+        </div>
+    </lightning-card>
+</template>
