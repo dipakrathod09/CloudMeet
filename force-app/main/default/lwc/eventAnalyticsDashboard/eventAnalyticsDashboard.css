@@ -1,0 +1,44 @@
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(140px, 1fr));
+    gap: 14px;
+}
+.kpi-card {
+    background: #f4f6f9;
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    border-left: 4px solid #0176d3;
+}
+.kpi-card.revenue { border-left-color: #2e844a; background: #f2faf4; }
+.kpi-card.seats   { border-left-color: #0176d3; background: #f0f7ff; }
+.kpi-card.pending { border-left-color: #dd7a01; background: #fff9f0; }
+.kpi-card.vip     { border-left-color: #7526e3; background: #f7f3ff; }
+.kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #5c6b7f;
+}
+.kpi-value {
+    font-size: 26px;
+    font-weight: 700;
+    color: #182230;
+    margin: 4px 0;
+}
+.kpi-sub {
+    font-size: 12px;
+    color: #6b7280;
+}
+.section-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #182230;
+    margin-bottom: 10px;
+}
+.table-wrap {
+    overflow-x: auto;
+}
+@media (max-width: 768px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+}

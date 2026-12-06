@@ -1,0 +1,98 @@
+<template>
+    <lightning-card title="Event Organizer Analytics" icon-name="standard:analytics">
+        <lightning-button
+            slot="actions"
+            label="Refresh"
+            icon-name="utility:refresh"
+            onclick={handleRefresh}>
+        </lightning-button>
+
+        <div class="slds-p-around_medium">
+            <template lwc:if={error}>
+                <div class="slds-notify slds-notify_alert slds-alert_error slds-m-bottom_medium">
+                    Unable to load analytics data.
+                </div>
+            </template>
+
+            <template lwc:if={dash}>
+                <!-- Top KPI Cards -->
+                <div class="kpi-grid slds-m-bottom_large">
+                    <div class="kpi-card revenue">
+                        <span class="kpi-label">Total Revenue Collected</span>
+                        <span class="kpi-value">{formattedRevenue}</span>
+                        <span class="kpi-sub">{dash.paidRegistrations} paid registrations</span>
+                    </div>
+                    <div class="kpi-card seats">
+                        <span class="kpi-label">Confirmed Seats</span>
+                        <span class="kpi-value">{dash.confirmedSeats}</span>
+                        <span class="kpi-sub">{dash.checkedInCount} checked in</span>
+                    </div>
+                    <div class="kpi-card pending">
+                        <span class="kpi-label">Pending Payments</span>
+                        <span class="kpi-value">{dash.pendingPayments}</span>
+                        <span class="kpi-sub">Awaiting checkout</span>
+                    </div>
+                    <div class="kpi-card vip">
+                        <span class="kpi-label">Pending VIP Approvals</span>
+                        <span class="kpi-value">{dash.pendingVipApprovals}</span>
+                        <span class="kpi-sub">Refunded: {formattedRefunded}</span>
+                    </div>
+                </div>
+
+                <!-- Event Utilization Table -->
+                <h3 class="section-title">Event Capacity &amp; Check-In Breakdown</h3>
+                <div class="table-wrap slds-m-bottom_large">
+                    <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                        <thead>
+                            <tr>
+                                <th>Event</th>
+                                <th>Price</th>
+                                <th>Seats Filled</th>
+                                <th>Remaining</th>
+                                <th>Confirmed</th>
+                                <th>Checked In</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template for:each={eventRows} for:item="ev">
+                                <tr key={ev.eventId}>
+                                    <td><strong>{ev.name}</strong></td>
+                                    <td>{ev.priceLabel}</td>
+                                    <td>{ev.filledPercent}%</td>
+                                    <td>{ev.remainingSeats} / {ev.maxSeats}</td>
+                                    <td>{ev.confirmedCount}</td>
+                                    <td>{ev.checkedInCount}</td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Lead Sources Table -->
+                <h3 class="section-title">Leads by Acquisition Channel</h3>
+                <div class="table-wrap">
+                    <table class="slds-table slds-table_cell-buffer slds-table_bordered">
+                        <thead>
+                            <tr>
+                                <th>Lead Source</th>
+                                <th>Total Leads</th>
+                                <th>Converted</th>
+                                <th>Conversion Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template for:each={sourceRows} for:item="src">
+                                <tr key={src.source}>
+                                    <td><strong>{src.source}</strong></td>
+                                    <td>{src.leadCount}</td>
+                                    <td>{src.convertedCount}</td>
+                                    <td>{src.conversionRate}%</td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </template>
+        </div>
+    </lightning-card>
+</template>

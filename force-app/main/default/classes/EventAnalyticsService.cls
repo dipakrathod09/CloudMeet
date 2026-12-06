@@ -1,0 +1,142 @@
+/**
+ * @description Real-time analytics service for the Event Organizer Analytics Dashboard.
+ */
+public with sharing class EventAnalyticsService {
+
+    public class DashboardData {
+        @AuraEnabled public Decimal totalRevenue = 0;
+        @AuraEnabled public Decimal totalRefunded = 0;
+        @AuraEnabled public Integer paidRegistrations = 0;
+        @AuraEnabled public Integer confirmedSeats = 0;
+        @AuraEnabled public Integer checkedInCount = 0;
+        @AuraEnabled public Integer pendingPayments = 0;
+        @AuraEnabled public Integer pendingVipApprovals = 0;
+        @AuraEnabled public List<EventStat> events = new List<EventStat>();
+        @AuraEnabled public List<SourceStat> leadSources = new List<SourceStat>();
+    }
+
+    public class EventStat {
+        @AuraEnabled public Id eventId;
+        @AuraEnabled public String name;
+        @AuraEnabled public Datetime startDate;
+        @AuraEnabled public Decimal ticketPrice;
+        @AuraEnabled public Decimal maxSeats;
+        @AuraEnabled public Decimal remainingSeats;
+        @AuraEnabled public Decimal filledPercent;
+        @AuraEnabled public Integer checkedInCount;
+        @AuraEnabled public Integer confirmedCount;
+    }
+
+    public class SourceStat {
+        @AuraEnabled public String source;
+        @AuraEnabled public Integer leadCount;
+        @AuraEnabled public Integer convertedCount;
+    }
+
+    @AuraEnabled(cacheable=true)
+    public static DashboardData getDashboardData() {
+        DashboardData data = new DashboardData();
+
+        // 1. Payments (Captured vs Refunded)
+        for (AggregateResult ar : [
+            SELECT Status__c status, COUNT(Id) cnt, SUM(Amount__c) amt
+            FROM Payment__c
+            WITH USER_MODE
+            GROUP BY Status__c
+        ]) {
+            String status = (String) ar.get('status');
+            Integer cnt = Integer.valueOf(ar.get('cnt'));
+            Decimal amt = (Decimal) ar.get('amt');
+            if (amt == null) amt = 0;
+
+            if (status == 'Paid') {
+                data.totalRevenue += amt;
+                data.paidRegistrations += cnt;
+            } else if (status == 'Refunded') {
+                data.totalRefunded += amt;
+            }
+        }
+
+        // 2. Confirmed & Checked-In Opportunities per Event
+        Map<Id, Integer> confirmedByEvent = new Map<Id, Integer>();
+        Map<Id, Integer> checkedInByEvent = new Map<Id, Integer>();
+        for (Opportunity opp : [
+            SELECT Event_Product__c, Checked_In__c
+            FROM Opportunity
+            WHERE StageName IN ('Confirmed', 'Approved')
+              AND Event_Product__c != NULL
+            WITH USER_MODE
+            LIMIT 2000
+        ]) {
+            data.confirmedSeats++;
+            confirmedByEvent.put(
+                opp.Event_Product__c,
+                (confirmedByEvent.containsKey(opp.Event_Product__c) ? confirmedByEvent.get(opp.Event_Product__c) : 0) + 1
+            );
+            if (opp.Checked_In__c == true) {
+                data.checkedInCount++;
+                checkedInByEvent.put(
+                    opp.Event_Product__c,
+                    (checkedInByEvent.containsKey(opp.Event_Product__c) ? checkedInByEvent.get(opp.Event_Product__c) : 0) + 1
+                );
+            }
+        }
+
+        // 3. Events
+        for (Product2 ev : [
+            SELECT Id, Name, Start_DateTime__c, Ticket_Price__c, Max_Seats__c, Remaining_Seats__c
+            FROM Product2
+            WHERE RecordType.DeveloperName = 'Event'
+              AND IsActive = TRUE
+            WITH USER_MODE
+            ORDER BY Start_DateTime__c DESC
+            LIMIT 50
+        ]) {
+            EventStat es = new EventStat();
+            es.eventId = ev.Id;
+            es.name = ev.Name;
+            es.startDate = ev.Start_DateTime__c;
+            es.ticketPrice = ev.Ticket_Price__c != null ? ev.Ticket_Price__c : 0;
+            es.maxSeats = ev.Max_Seats__c != null ? ev.Max_Seats__c : 0;
+            es.remainingSeats = ev.Remaining_Seats__c != null ? ev.Remaining_Seats__c : 0;
+            es.filledPercent = es.maxSeats > 0
+                ? (((es.maxSeats - es.remainingSeats) / es.maxSeats) * 100).setScale(1)
+                : 0;
+            es.confirmedCount = confirmedByEvent.containsKey(ev.Id) ? confirmedByEvent.get(ev.Id) : 0;
+            es.checkedInCount = checkedInByEvent.containsKey(ev.Id) ? checkedInByEvent.get(ev.Id) : 0;
+            data.events.add(es);
+        }
+
+        // 4. Leads by Source & Pending Actions
+        Map<String, SourceStat> bySource = new Map<String, SourceStat>();
+        for (Lead l : [
+            SELECT LeadSource, Status, IsConverted
+            FROM Lead
+            WITH USER_MODE
+            LIMIT 2000
+        ]) {
+            if (l.Status == 'Pending Payment') {
+                data.pendingPayments++;
+            } else if (l.Status == 'Pending VIP Approval') {
+                data.pendingVipApprovals++;
+            }
+
+            String src = String.isNotBlank(l.LeadSource) ? l.LeadSource : 'Other';
+            if (!bySource.containsKey(src)) {
+                SourceStat ss = new SourceStat();
+                ss.source = src;
+                ss.leadCount = 0;
+                ss.convertedCount = 0;
+                bySource.put(src, ss);
+            }
+            SourceStat stat = bySource.get(src);
+            stat.leadCount++;
+            if (l.IsConverted) {
+                stat.convertedCount++;
+            }
+        }
+        data.leadSources.addAll(bySource.values());
+
+        return data;
+    }
+}
