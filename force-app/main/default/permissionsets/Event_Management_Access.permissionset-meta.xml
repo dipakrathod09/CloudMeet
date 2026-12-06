@@ -246,4 +246,12 @@
         <recordType>Product2.Event</recordType>
         <visible>true</visible>
     </recordTypeVisibilities>
+    <tabSettings>
+        <tab>Event_Analytics</tab>
+        <visibility>Visible</visibility>
+    </tabSettings>
+    <tabSettings>
+        <tab>Event_Check_In</tab>
+        <visibility>Visible</visibility>
+    </tabSettings>
 </PermissionSet>
