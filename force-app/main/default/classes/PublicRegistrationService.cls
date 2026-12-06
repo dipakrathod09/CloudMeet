@@ -313,6 +313,12 @@ public without sharing class PublicRegistrationService {
             throw new AuraHandledException('Invalid registration request.');
         }
 
+        // Verify reCAPTCHA BEFORE setting Savepoint (callouts cannot follow Savepoint)
+        String captchaToken = getText(data, 'captchaToken');
+        if (!RecaptchaService.verifyToken(captchaToken)) {
+            return 'CAPTCHA_FAILED';
+        }
+
         Savepoint sp = Database.setSavepoint();
 
         try {

@@ -84,6 +84,9 @@ export default class RegistrationWizard extends LightningElement {
     message           = '';
     messageType       = 'error';
     showNoEventWarning = false;
+    showCaptchaWarning = false;
+    captchaToken = '';
+    recaptchaIframeUrl = '/eventsvforcesite/apex/RecaptchaWidget';
     registeredEventIds = [];   // Event IDs this email is already registered for
     pollingPaymentStatus = false;
     pollCount = 0;
@@ -100,6 +103,9 @@ export default class RegistrationWizard extends LightningElement {
     // ── Lifecycle hooks ───────────────────────────────────────────────────────
 
     connectedCallback() {
+        this._boundCaptchaHandler = this.handleCaptchaMessage.bind(this);
+        window.addEventListener('message', this._boundCaptchaHandler);
+
         // Check if returning from payment gateway
         const params = new URLSearchParams(window.location.search);
         const razorpayLinkId = params.get('razorpay_payment_link_id');
@@ -111,6 +117,38 @@ export default class RegistrationWizard extends LightningElement {
             // Clean URL
             const cleanUrl = window.location.origin + window.location.pathname;
             window.history.replaceState({}, document.title, cleanUrl);
+        }
+    }
+
+    disconnectedCallback() {
+        if (this._boundCaptchaHandler) {
+            window.removeEventListener('message', this._boundCaptchaHandler);
+        }
+    }
+
+    get showRecaptcha() {
+        return this.isGuestUser;
+    }
+
+    handleCaptchaMessage(event) {
+        if (event.origin !== window.location.origin) return;
+        const payload = event.data;
+        if (!payload || payload.source !== 'recaptcha-widget') return;
+
+        if (payload.type === 'CAPTCHA_SUCCESS') {
+            this.captchaToken = payload.token || '';
+            this.showCaptchaWarning = false;
+        } else if (payload.type === 'CAPTCHA_EXPIRED' || payload.type === 'CAPTCHA_ERROR') {
+            this.captchaToken = '';
+        }
+    }
+
+    resetCaptcha() {
+        this.captchaToken = '';
+        this.showCaptchaWarning = false;
+        const iframe = this.template.querySelector('iframe.recaptcha-frame');
+        if (iframe && iframe.contentWindow) {
+            iframe.contentWindow.postMessage({ type: 'RESET_CAPTCHA' }, window.location.origin);
         }
     }
 
@@ -432,6 +470,12 @@ export default class RegistrationWizard extends LightningElement {
             return;
         }
 
+        // Guard: Guest users must complete reCAPTCHA
+        if (this.showRecaptcha && !this.captchaToken) {
+            this.showCaptchaWarning = true;
+            return;
+        }
+
         if (this.isSubmitting) return;
 
         this.isSubmitting = true;
@@ -440,6 +484,7 @@ export default class RegistrationWizard extends LightningElement {
         this.submittedRequestType = '';
         this.submittedIsPaidEvent = false;
         this.showNoEventWarning = false;
+        this.showCaptchaWarning = false;
 
         try {
             const data = {};
@@ -447,6 +492,9 @@ export default class RegistrationWizard extends LightningElement {
                 data[key] = String(this.form[key] ?? '').trim();
             });
             data.email = data.email.toLowerCase();
+            if (this.captchaToken) {
+                data.captchaToken = this.captchaToken;
+            }
 
             const selectedEv = this.events.find(e => e.Id === data.eventId);
             const hasAvailableSeats = Boolean(selectedEv && Number(selectedEv.Remaining_Seats__c ?? 0) > 0);
@@ -504,6 +552,12 @@ export default class RegistrationWizard extends LightningElement {
                 case 'ALREADY_REGISTERED':
                     this.message     = 'You already have an active registration for this event.';
                     this.messageType = 'warning';
+                    break;
+
+                case 'CAPTCHA_FAILED':
+                    this.message     = 'CAPTCHA verification failed. Please complete the "I\'m not a robot" check and try again.';
+                    this.messageType = 'error';
+                    this.resetCaptcha();
                     break;
 
                 default:
@@ -629,6 +683,7 @@ export default class RegistrationWizard extends LightningElement {
         this.message           = '';
         this.messageType       = 'error';
         this.showNoEventWarning = false;
+        this.resetCaptcha();
 
         // 1. Refresh event list
         this.isLoadingEvents = true;

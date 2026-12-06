@@ -4,11 +4,19 @@
         <apexClass>RazorpayWebhookResource</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <classAccesses>
+        <apexClass>RecaptchaService</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <customMetadataTypeAccesses>
         <enabled>true</enabled>
         <name>Razorpay_Settings__mdt</name>
     </customMetadataTypeAccesses>
-    <description>Allows publishing Payment Link Request platform events and receiving Razorpay webhooks (assigned to Experience Cloud guest user).</description>
+    <customMetadataTypeAccesses>
+        <enabled>true</enabled>
+        <name>reCAPTCHA_Settings__mdt</name>
+    </customMetadataTypeAccesses>
+    <description>Allows publishing Payment Link Request platform events, receiving Razorpay webhooks, and rendering reCAPTCHA widget (assigned to Experience Cloud guest user).</description>
     <label>Razorpay Event Publish</label>
     <objectPermissions>
         <allowCreate>true</allowCreate>
@@ -19,4 +27,8 @@
         <object>Payment_Link_Request__e</object>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
+    <pageAccesses>
+        <apexPage>RecaptchaWidget</apexPage>
+        <enabled>true</enabled>
+    </pageAccesses>
 </PermissionSet>

@@ -251,6 +251,25 @@
                     </div>
                 </template>
 
+                <!-- Google reCAPTCHA v2 for Guest Users -->
+                <template lwc:if={showRecaptcha}>
+                    <div class="recaptcha-box">
+                        <iframe
+                            class="recaptcha-frame"
+                            src={recaptchaIframeUrl}
+                            title="reCAPTCHA verification"
+                            frameborder="0"
+                            scrolling="no"
+                            style="width: 100%; height: 90px; border: 0;">
+                        </iframe>
+                    </div>
+                    <template lwc:if={showCaptchaWarning}>
+                        <div class="message error" role="alert">
+                            Please complete the "I'm not a robot" CAPTCHA verification before submitting.
+                        </div>
+                    </template>
+                </template>
+
             </template>
 
             <!-- ─── SUCCESS ─── -->

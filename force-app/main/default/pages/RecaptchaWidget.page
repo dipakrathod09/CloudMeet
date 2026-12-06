@@ -1,0 +1,63 @@
+<apex:page controller="RecaptchaService" showHeader="false" sidebar="false" standardStylesheets="false" applyHtmlTag="true" applyBodyTag="true">
+    <html>
+        <head>
+            <meta charset="UTF-8" />
+            <style>
+                html, body {
+                    margin: 0;
+                    padding: 0;
+                    background: transparent;
+                    overflow: hidden;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                }
+                .wrap {
+                    display: flex;
+                    justify-content: flex-start;
+                    padding: 2px 0;
+                }
+            </style>
+            <apex:outputPanel rendered="{!isEnabled}" layout="none">
+                <script src="https://www.google.com/recaptcha/api.js?onload=onRecaptchaLoad&render=explicit" async="async" defer="defer"></script>
+                <script>
+                    var widgetId = null;
+
+                    function notifyParent(type, token) {
+                        window.parent.postMessage(
+                            { source: 'recaptcha-widget', type: type, token: token || '' },
+                            window.location.origin
+                        );
+                    }
+
+                    function onRecaptchaLoad() {
+                        widgetId = grecaptcha.render('recaptcha-container', {
+                            sitekey: '{!JSENCODE(siteKey)}',
+                            callback: function (token) {
+                                notifyParent('CAPTCHA_SUCCESS', token);
+                            },
+                            'expired-callback': function () {
+                                notifyParent('CAPTCHA_EXPIRED', '');
+                            },
+                            'error-callback': function () {
+                                notifyParent('CAPTCHA_ERROR', '');
+                            }
+                        });
+                        notifyParent('CAPTCHA_READY', '');
+                    }
+
+                    window.addEventListener('message', function (event) {
+                        if (event.origin !== window.location.origin) return;
+                        if (event.data && event.data.type === 'RESET_CAPTCHA' && widgetId !== null) {
+                            grecaptcha.reset(widgetId);
+                            notifyParent('CAPTCHA_EXPIRED', '');
+                        }
+                    });
+                </script>
+            </apex:outputPanel>
+        </head>
+        <body>
+            <div class="wrap">
+                <div id="recaptcha-container"></div>
+            </div>
+        </body>
+    </html>
+</apex:page>
