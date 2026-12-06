@@ -1,33 +1,56 @@
 # Event Registration System (Salesforce DX)
 
-A Salesforce Event Management & Registration application built with **Lightning Web Components (LWC)**, **Apex**, **Record-Triggered Flows**, and **Approval Processes** (API v68.0). It supports both public Experience Cloud portal guests and internal Lightning users while maintaining real-time seat capacity, CRM pipeline tracking, VIP approval routing, hybrid waitlist Lead management, and automated email notifications.
+A full-stack Salesforce **Event Management, Registration, Payment & Check-In** platform built with **Standard Objects (`Product2`, `Lead`, `Opportunity`, `Contact`, `Account`)**, **Lightning Web Components (LWC)**, **Apex**, **Platform Events**, **Flows**, **Approval Processes**, **Razorpay Payment Links & Webhooks**, **Email-to-Lead**, **Web-to-Lead**, and **Google reCAPTCHA v2** (API v68.0).
+
+---
+
+## Architecture Overview
+
+| Domain | Standard / Custom Metadata | Key Components |
+| --- | --- | --- |
+| **Events** | `Product2` (`Event` RecordType) | `Max_Seats__c`, `Remaining_Seats__c`, `Ticket_Price__c`, `Start_DateTime__c`, `Allow_Special_Requests__c` |
+| **Registration & Funnel** | `Lead` & `Opportunity` (`Event_Registration` RecordType) | `PublicRegistrationService`, `EventController`, `LeadHandler`, `OpportunityHandler` |
+| **Payments & Refunds** | `Payment__c`, `Payment_Link_Request__e`, `Razorpay_Settings__mdt` | `RazorpayService`, `RazorpayWebhookResource`, `Refund_and_Cancel_Registration` Flow |
+| **VIP Approvals** | `Lead.VIP_Lead_Approval` | Post-approval Razorpay Payment Link + `VIP_Rejected_Leads` outreach |
+| **Bot Protection** | `reCAPTCHA_Settings__mdt`, `RecaptchaWidget.page` | `RecaptchaService`, Google reCAPTCHA v2 (`siteverify`) |
+| **Inbound Leads** | Email Service + Public VF Form | `InboundEmailToLeadHandler`, `EventInquiry.page`, `web-to-lead/event-inquiry.html` |
+| **Check-In & Analytics** | `Opportunity.Checked_In__c`, `Checked_In_At__c` | `eventCheckIn`, `eventAnalyticsDashboard`, `EventCheckInService`, `EventAnalyticsService` |
 
 ---
 
 ## Core Features
 
-- **3-Step Registration Wizard (`registrationWizard` LWC):**
-  - **Step 1 (Personal):** First Name, Last Name, Email (validated), and optional Phone.
-  - **Step 2 (Professional):** Job Title / Role, Highest Qualification, Years of Experience, and optional Company / College.
-  - **Step 3 (Event Selection):** Displays published upcoming events (next 4 months) with live remaining seat counts, disables already-registered events (`Confirmed`, `Pending Approval`, `Approved`), supports **Submit VIP Request** when `Allow_Special_Requests__c` is enabled, and supports **Join Future Event List** when full without VIP access.
-  - **Consecutive Bookings:** Clicking *Register for Another Event* keeps attendee details populated and returns directly to Step 3 with updated seat availability.
-- **Concurrency-Safe Seat Engine:**
-  - Locks `Event__c` records (`FOR UPDATE`) during submission and recalculates `Remaining_Seats__c` inside `RegistrationTrigger` / `RegistrationHandler` (`insert`, `update`, `delete`, `undelete`) to prevent overbooking.
-  - Approved VIP guests do not consume regular seats (`consumesSeat('Approved') == false`) and roll up separately into `Total_VIP_Registrations__c` and `Total_Confirmed_Attendees__c`.
-- **VIP Approval Process (`VIP_Registration_Approval`):**
-  - Automatically routes over-capacity VIP requests (`Pending Approval`) to the dedicated **Event Approver** (`Event_Approver__c`) via `Assign_Registration_Status` and `Submit_VIP_Registration` (`RegistrationHandler.submitVIPApprovalRequests`).
-  - Workflow Field Updates set `Status__c` to `Approved` or `Rejected`, and `Handle_VIP_Approval_Outcome` updates the linked `Opportunity` to `Closed Won` or `Closed Lost`.
-- **Hybrid Waitlist & Rejected-VIP Outreach:**
-  - **Full Non-VIP Events:** New visitors are stored as unconverted `Lead` records (`LeadSource = 'Event Waitlist'`) owned by an active Event Organizer; existing `Contact`s record a `Closed Lost` Opportunity and join the `Future Event Outreach` Campaign.
-  - **Rejected VIP Requests:** First-time attendees (no prior `Confirmed`/`Approved` bookings) also receive an unconverted `Lead` (`LeadSource = 'VIP Rejected'`), while all rejected VIP `Contact`s join the `Future Event Outreach` Campaign.
-  - **Automatic Lead Cleanup:** Open portal follow-up Leads (`Event Waitlist` / `VIP Rejected`) convert automatically into the attendee's `Contact` when a future `Confirmed` or `Approved` booking occurs (while external non-portal Leads remain protected).
-- **Automated Emails & 24-Hour Reminders:**
-  - **Confirmation Emails:** Sent via `PublicRegistrationService.sendConfirmationEmail` (`Asia/Kolkata` timezone + AutoNumber Booking Reference).
-  - **VIP Outcome Emails:** Sent via `RegistrationHandler.sendVIPOutcomeEmails` on `Pending Approval` → `Approved` / `Rejected`.
-  - **24-Hour Reminder Batch Job:** `EventReminderScheduler` + `EventReminderService` runs hourly (`0 0 * * * ?`) to email `Confirmed` and `Approved` attendees within 24 hours of event start and marks `Registration__c.Reminder_Sent__c = true`.
-- **Role-Based Access Governance:**
-  - **Event Organizer (`Event_Organizer` profile, `Salesforce` license):** Full CRM, Event, Registration, Report/Dashboard, and Campaign access (with `Registration__c.Status__c` and `Event_Approver__c` read-only).
-  - **Event Approver (`Event_Approver` profile, `Salesforce Platform` license):** Minimal review workspace; read-only on `Event__c`, `Contact`, and `Account`, with edit access restricted to `Registration__c.Status__c`.
+### 1. Public Registration Portal (`registrationWizard` LWC)
+- **Step 1 (Personal):** First Name, Last Name, Email (validated), optional Phone.
+- **Step 2 (Professional):** Job Title / Role, Qualification, Years of Experience, optional Company / College.
+- **Step 3 (Event Selection & CAPTCHA):**
+  - Displays published upcoming events (next 4 months) with live remaining seat counts and INR ticket prices (`Free` or `₹...`).
+  - Disables events the email already has an active registration for.
+  - Supports **Regular Registration**, **VIP Request** (when full & `Allow_Special_Requests__c = true`), and **Waitlist** (`Event Waitlist`).
+  - Protects Guest submissions with **Google reCAPTCHA v2** (`RecaptchaWidget` Visualforce iframe + server-side `RecaptchaService.verifyToken` before `Database.setSavepoint()`).
+
+### 2. Lead-First Conversion & Soft Duplicate Handling
+- **One Lead per Registration:** Guest registrations create a `Lead` first; paid registrations convert the `Lead` into `Account`, `Contact`, and `Opportunity` **only after payment succeeds** (preventing orphan Opportunities or premature seat deduction).
+- **Soft Duplicate Warnings:** Active `DuplicateRule`s across `Lead`, `Contact`, and `Account` use `Allow` + `Alert` + `Report`, paired with `Potential_Duplicate__c` and `Duplicate_Warning__c` flags on `Lead` and `Opportunity`.
+
+### 3. Razorpay Payments, Webhooks & Refunds
+- **Async Payment Link Creation:** `PublicRegistrationService` publishes `Payment_Link_Request__e` → `PaymentLinkRequestTrigger` → `RazorpayService.createPaymentLinkAsync` (`callout:Razorpay_API`), creates a `Payment__c` record, emails the customized payment link, and updates `Lead.Payment_URL__c` so the portal redirects straight to Razorpay checkout.
+- **Signed Webhook Processing:** `RazorpayWebhookResource` (`@RestResource` at `/services/apexrest/razorpay/webhook`) verifies `X-Razorpay-Signature` (HMAC-SHA256), updates `Payment__c`, converts the `Lead` in `SYSTEM_MODE`, marks the `Opportunity` as `Confirmed` / `Approved` + `Paid`, and sends the confirmation email with a **QR Entry Pass**.
+- **Refund & Cancel:** Quick Action `Opportunity.Refund_and_Cancel` triggers `Refund_and_Cancel_Registration` → `RazorpayService.refundAndCancelOpportunities` to issue a Razorpay refund, update `Payment__c` and `Opportunity` (`Rejected` / `Refunded`), and restore the seat.
+
+### 4. VIP Post-Approval Payment Flow
+- Paid VIP requests enter `Lead.Status = 'Pending VIP Approval'` and submit to `Lead.VIP_Lead_Approval` (no premature payment link or portal polling timeout).
+- Upon approval, `LeadHandler` publishes `Payment_Link_Request__e` and sends a customized **VIP Access Approved** email containing the Razorpay payment link. Once paid, the webhook converts the Lead to an `Approved` + `Paid` Opportunity and sends the QR Pass.
+
+### 5. Email-to-Lead & Web-to-Lead
+- **Email-to-Lead (`InboundEmailToLeadHandler`):** Converts inbound emails into `Lead` records (`LeadSource = 'Email'`), auto-matches active event names in the subject/body to `Event_Product__c`, flags duplicates, and logs follow-up emails as completed `Task`s on existing open Email Leads.
+- **Web-to-Lead (`EventInquiry.page` & `web-to-lead/event-inquiry.html`):** Styled inquiry form (`LeadSource = 'Web'`) protected by Google reCAPTCHA v2, hosted publicly on the Salesforce Site and linked from the registration portal footer.
+
+### 6. Event Day Check-In, QR Pass & Organizer Analytics
+- **QR Entry Pass (`EventCheckInService.buildQrPassHtml`):** Embedded in confirmation, VIP approval, and 24-hour reminder emails using the auto-generated `Opportunity.Booking_Reference__c`.
+- **Event Check-In Tab (`eventCheckIn` LWC):** Scan or enter a Booking Reference, view live turnout stats, and check in / undo attendees in one click.
+- **Event Analytics Tab (`eventAnalyticsDashboard` LWC):** Real-time KPIs for **Total Revenue Collected**, **Refunds**, **Confirmed & Checked-In Seats**, **Pending Payments**, **Pending VIP Approvals**, **Event Capacity Breakdown**, and **Leads by Acquisition Channel**.
+- **24-Hour Reminder Job:** `EventReminderScheduler` (`0 0 * * * ?`) + `EventReminderService` emails confirmed/approved attendees within 24 hours of event start.
 
 ---
 
@@ -35,36 +58,31 @@ A Salesforce Event Management & Registration application built with **Lightning 
 
 ```text
 force-app/main/default/
-├── applications/        # Event_Organizer & Event_Approver Lightning apps
-├── approvalProcesses/   # Registration__c.VIP_Registration_Approval
-├── classes/             # EventController, PublicRegistrationService, RegistrationHandler,
-│                        # EventReminderService, EventReminderScheduler + test classes
-├── dashboards/          # Event_Management_Dashboards folder sharing
-├── flows/               # Initialize_Event_Seats, Assign_Registration_Status,
-│                        # Registration_Seat_Engine, Submit_VIP_Registration,
-│                        # Handle_VIP_Approval_Outcome
-├── lwc/                 # registrationWizard (Personal -> Professional -> Event)
-├── objects/             # Event__c & Registration__c fields, roll-ups, formulas, validation rules
-├── profiles/            # Event_Organizer, Event_Approver, Event Registration Portal Profile
-├── reports/             # Event_Management_Reports folder sharing
-├── roles/               # Event_Organizer & Event_Approver roles
-├── settings/            # EmailAdministration settings
-├── triggers/            # RegistrationTrigger
-└── workflows/           # Set_Registration_Approved & Set_Registration_Rejected field updates
+├── applications/         # Event_Organizer & Event_Approver Lightning apps
+├── approvalProcesses/    # Lead.VIP_Lead_Approval, Opportunity.VIP_Opportunity_Approval
+├── classes/              # EventController, PublicRegistrationService, RazorpayService,
+│                         # RazorpayWebhookResource, LeadHandler, OpportunityHandler,
+│                         # InboundEmailToLeadHandler, RecaptchaService,
+│                         # EventCheckInService, EventAnalyticsService, EventReminder* + Tests
+├── customMetadata/       # Razorpay_Settings.Default, reCAPTCHA_Settings.Default
+├── duplicateRules/       # Allow + Alert + Report rules for Lead, Contact, Account
+├── externalCredentials/  # Razorpay_External_Credential
+├── flows/                # Assign_Opportunity_Registration_Status, Initialize_Product_Event_Seats,
+│                         # Refund_and_Cancel_Registration, Submit_Opportunity_VIP_Registration
+├── layouts/              # reCAPTCHA_Settings__mdt Page Layout
+├── lwc/                  # registrationWizard, eventCheckIn, eventAnalyticsDashboard
+├── namedCredentials/     # Razorpay_API
+├── objects/              # Product2, Lead, Opportunity, Payment__c, Payment_Link_Request__e,
+│                         # Razorpay_Settings__mdt, reCAPTCHA_Settings__mdt
+├── pages/                # RecaptchaWidget.page, EventInquiry.page
+├── permissionsets/       # Event_Management_Access, Razorpay_API_Access, Razorpay_Event_Publish
+├── quickActions/         # Opportunity.Refund_and_Cancel
+├── remoteSiteSettings/   # Google_reCAPTCHA
+├── tabs/                 # Payment__c, Event_Check_In, Event_Analytics
+└── triggers/             # LeadTrigger, OpportunityTrigger, PaymentLinkRequestTrigger
+web-to-lead/
+└── event-inquiry.html    # Standalone Web-to-Lead HTML form with Google reCAPTCHA v2
 ```
-
----
-
-## Key Workflows & Automation
-
-1. **Event Creation:** `Initialize_Event_Seats` sets `Remaining_Seats__c = Max_Seats__c` (guarded by `Invalid_Max_Seats` and `Invalid_Remaining_Seats`).
-2. **Registration Submission (`EventController.registerCandidate`):**
-   - Guest visitors (`UserInfo.getUserType() == 'Guest'`) execute via `PublicRegistrationService` (`without sharing` / `SYSTEM_MODE`) and receive a privacy-safe `'REQUEST_RECEIVED'` response.
-   - Internal users execute in `USER_MODE` via `EventController`.
-   - New attendees create & convert a `Lead` into `Account` + `Contact` (with `setDoNotCreateOpportunity(true)`) and insert a custom `Opportunity` (`Event Interest - <Event Name>`).
-3. **Post-Insert / Post-Update (`RegistrationTrigger` & Flows):**
-   - `Assign_Registration_Status` assigns initial `Status__c` and `Event_Approver__c`.
-   - `RegistrationHandler` adjusts `Remaining_Seats__c`, submits VIP requests, sends VIP outcome emails, syncs rejected VIPs to `Future Event Outreach` / `'VIP Rejected'` Leads, and closes open follow-up Leads upon confirmed bookings.
 
 ---
 
@@ -72,19 +90,19 @@ force-app/main/default/
 
 ### Prerequisites
 - [Salesforce CLI (`sf`)](https://developer.salesforce.com/tools/salesforcecli)
-- Node.js (optional, for Prettier / ESLint / LWC Jest formatting & linting scripts in `package.json`)
+- Node.js (optional, for Prettier / ESLint / LWC Jest scripts in `package.json`)
 
 ### Common Commands
-```bash
+```powershell
 # Authenticate an org
 sf org login web -a EventOrg
 
-# Deploy metadata and run Apex tests
-sf project deploy start -o EventOrg --test-level RunLocalTests
+# If updating Apex classes referenced by the hourly reminder job, abort it first:
+"for (CronTrigger ct : [SELECT Id FROM CronTrigger WHERE CronJobDetail.Name = 'Event 24-Hour Reminder Hourly']) { System.abortJob(ct.Id); }" | sf apex run --target-org EventOrg
 
-# Run Apex unit tests
-sf apex run test -o EventOrg -t EventControllerTest -t RegistrationHandlerTest -t EventReminderServiceTest -r human
+# Deploy metadata and run all local Apex tests (54/54 passing)
+sf project deploy start --source-dir force-app --test-level RunLocalTests --target-org EventOrg
 
-# Schedule the hourly 24-hour reminder job (run in Anonymous Apex)
-# EventReminderScheduler.scheduleHourly();
+# Re-schedule the hourly 24-hour reminder job
+"EventReminderScheduler.scheduleHourly();" | sf apex run --target-org EventOrg
 ```
