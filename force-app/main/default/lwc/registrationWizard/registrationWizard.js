@@ -79,6 +79,8 @@ export default class RegistrationWizard extends LightningElement {
     isSubmitting      = false;
     isComplete        = false;
     resultStatus      = '';
+    submittedRequestType = '';
+    submittedIsPaidEvent = false;
     message           = '';
     messageType       = 'error';
     showNoEventWarning = false;
@@ -435,6 +437,8 @@ export default class RegistrationWizard extends LightningElement {
         this.isSubmitting = true;
         this.message = '';
         this.resultStatus = '';
+        this.submittedRequestType = '';
+        this.submittedIsPaidEvent = false;
         this.showNoEventWarning = false;
 
         try {
@@ -443,6 +447,14 @@ export default class RegistrationWizard extends LightningElement {
                 data[key] = String(this.form[key] ?? '').trim();
             });
             data.email = data.email.toLowerCase();
+
+            const selectedEv = this.events.find(e => e.Id === data.eventId);
+            const hasAvailableSeats = Boolean(selectedEv && Number(selectedEv.Remaining_Seats__c ?? 0) > 0);
+            const isPaidEvent = Boolean(selectedEv && Number(selectedEv.Ticket_Price__c ?? 0) > 0);
+            const isVip = this.isVIPRequest;
+            const isWaitlist = this.isWaitlistRequest;
+            this.submittedRequestType = isVip ? 'VIP' : (isWaitlist ? 'WAITLIST' : '');
+            this.submittedIsPaidEvent = isPaidEvent;
 
             const result = await registerCandidate({ data });
 
@@ -466,9 +478,9 @@ export default class RegistrationWizard extends LightningElement {
 
             switch (result) {
                 case 'REQUEST_RECEIVED':
-                    // Check if this is for a paid event - poll for payment link
-                    const selectedEv = this.events.find(e => e.Id === data.eventId);
-                    if (selectedEv && selectedEv.Ticket_Price__c > 0) {
+                    // Only poll for a payment link when seats are available on a paid event.
+                    // VIP requests pay after organiser approval; waitlist requests do not pay now.
+                    if (isPaidEvent && hasAvailableSeats) {
                         this.message = 'Processing payment link...';
                         this.messageType = 'info';
                         await this.pollForPaymentLink(data.email, data.eventId);
@@ -559,7 +571,11 @@ export default class RegistrationWizard extends LightningElement {
     // ── Success screen getters ────────────────────────────────────────────────
 
     get resultTitle() {
-        if (this.resultStatus === 'REQUEST_RECEIVED') return 'Request Received!';
+        if (this.resultStatus === 'REQUEST_RECEIVED') {
+            if (this.submittedRequestType === 'VIP')      return 'VIP Request Submitted!';
+            if (this.submittedRequestType === 'WAITLIST') return 'Added to Future Event List!';
+            return 'Request Received!';
+        }
         if (this.resultStatus === 'Confirmed')        return 'Registration Confirmed!';
         if (this.resultStatus === 'WAITLIST_ADDED')   return 'Added to Future Event List!';
         return 'VIP Request Submitted!';
@@ -567,6 +583,14 @@ export default class RegistrationWizard extends LightningElement {
 
     get resultDescription() {
         if (this.resultStatus === 'REQUEST_RECEIVED') {
+            if (this.submittedRequestType === 'VIP') {
+                return this.submittedIsPaidEvent
+                    ? 'Your VIP request is pending organiser approval. Once approved, you will receive an email with your payment link to confirm your seat.'
+                    : 'Your VIP request is pending organiser approval. We will notify you of the decision by email.';
+            }
+            if (this.submittedRequestType === 'WAITLIST') {
+                return 'This event is currently full. We\'ve saved your details and will contact you when new events open.';
+            }
             return 'Thank you for your interest. If your seat is confirmed you will receive an email, ' +
                    'or our team will keep your details on file for upcoming events.';
         }
@@ -580,7 +604,11 @@ export default class RegistrationWizard extends LightningElement {
     }
 
     get resultIcon() {
-        if (this.resultStatus === 'Confirmed' || this.resultStatus === 'WAITLIST_ADDED') {
+        if (
+            this.resultStatus === 'Confirmed' ||
+            this.resultStatus === 'WAITLIST_ADDED' ||
+            (this.resultStatus === 'REQUEST_RECEIVED' && this.submittedRequestType === 'WAITLIST')
+        ) {
             return 'utility:success';
         }
         return 'utility:clock';
@@ -596,6 +624,8 @@ export default class RegistrationWizard extends LightningElement {
         this.step              = 3;
         this.isComplete        = false;
         this.resultStatus      = '';
+        this.submittedRequestType = '';
+        this.submittedIsPaidEvent = false;
         this.message           = '';
         this.messageType       = 'error';
         this.showNoEventWarning = false;
