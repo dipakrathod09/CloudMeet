@@ -39,52 +39,12 @@ public with sharing class EventController {
 
     @AuraEnabled
     public static Map<String, Object> getPaymentStatus(String paymentLinkId) {
-        if (String.isBlank(paymentLinkId)) {
-            throw new AuraHandledException('Payment link ID is required.');
-        }
-
         try {
-            List<Payment__c> payments = [
-                SELECT Id, Status__c, Lead__c, Opportunity__c, Payment_URL__c,
-                       Lead__r.Email, Opportunity__r.StageName
-                FROM Payment__c
-                WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
-                WITH USER_MODE
-                LIMIT 1
-            ];
-
-            Map<String, Object> result = new Map<String, Object>();
-
-            if (payments.isEmpty()) {
-                result.put('status', 'NOT_FOUND');
-                result.put('message', 'Payment record not found');
-                return result;
-            }
-
-            Payment__c payment = payments[0];
-
-            if (payment.Status__c == 'Paid' && payment.Opportunity__c != null) {
-                result.put('status', 'CONFIRMED');
-                result.put('message', 'Payment successful - Registration confirmed');
-            } else if (payment.Status__c == 'Refunded' || payment.Status__c == 'Refund Required') {
-                result.put('status', 'REFUNDED');
-                result.put('message', 'Event sold out - Refund initiated');
-            } else if (payment.Status__c == 'Expired') {
-                result.put('status', 'EXPIRED');
-                result.put('message', 'Payment link has expired');
-            } else if (payment.Status__c == 'Failed') {
-                result.put('status', 'FAILED');
-                result.put('message', 'Payment failed - Please try again');
-            } else {
-                result.put('status', 'PENDING');
-                result.put('message', 'Payment is being processed');
-                result.put('paymentUrl', payment.Payment_URL__c);
-            }
-
-            return result;
-
+            return PublicRegistrationService.getPaymentStatus(paymentLinkId);
+        } catch (AuraHandledException ex) {
+            throw ex;
         } catch (Exception ex) {
-            throw new AuraHandledException('Unable to retrieve payment status: ' + ex.getMessage());
+            throw new AuraHandledException('Unable to retrieve payment status.');
         }
     }
 

@@ -220,6 +220,7 @@ public without sharing class RazorpayService {
                    Web__c
             FROM Razorpay_Settings__mdt
             WHERE DeveloperName = 'Default'
+            WITH SYSTEM_MODE
             LIMIT 1
         ];
         
@@ -319,7 +320,12 @@ public without sharing class RazorpayService {
                 update as system leadRecord;
                 
                 // Send email with payment link
-                sendPaymentLinkEmail(leadRecord, response.short_url);
+                sendPaymentLinkEmail(
+                    leadRecord,
+                    leadRecord.Event_Product__r,
+                    leadRecord.Event_Product__r.Ticket_Price__c,
+                    response.short_url
+                );
                 
             } catch (Exception ex) {
                 System.debug(LoggingLevel.ERROR, 'CreatePaymentLinkQueueable failed: ' + ex.getMessage());
@@ -350,7 +356,12 @@ public without sharing class RazorpayService {
             }
         }
         
-        private void sendPaymentLinkEmail(Lead leadRecord, String paymentUrl) {
+        private void sendPaymentLinkEmail(
+            Lead leadRecord,
+            Product2 eventProduct,
+            Decimal amount,
+            String paymentUrl
+        ) {
             try {
                 List<OrgWideEmailAddress> owes = [
                     SELECT Id
@@ -359,35 +370,47 @@ public without sharing class RazorpayService {
                     WITH SYSTEM_MODE
                     LIMIT 1
                 ];
-                
+
                 String greeting = String.isBlank(leadRecord.FirstName) ? 'there' : leadRecord.FirstName;
-                String subject = leadRecord.Is_VIP_Request__c 
-                    ? 'Your VIP Request is Approved - Complete Payment' 
-                    : 'Complete Your Event Registration';
-                
-                String body = 'Hi ' + greeting + ',\n\n' +
-                    (leadRecord.Is_VIP_Request__c 
-                        ? 'Great news! Your VIP request has been approved.\n\n'
-                        : 'Thank you for registering!\n\n') +
-                    'Please complete your payment to confirm your seat:\n' +
+                String eventName = eventProduct != null ? eventProduct.Name : 'the event';
+                String amountLabel = amount != null ? 'INR ' + amount.setScale(2).format() : '';
+                Integer mins = expiryMinutes != null ? expiryMinutes : DEFAULT_EXPIRY_MINUTES;
+                String expiryLabel = (mins >= 60 && Math.mod(mins, 60) == 0)
+                    ? (mins / 60) + ((mins / 60) == 1 ? ' hour' : ' hours')
+                    : mins + ' minutes';
+
+                String subject = leadRecord.Is_VIP_Request__c
+                    ? 'VIP Access Approved — Complete Payment for ' + eventName
+                    : 'Complete Your Payment for ' + eventName;
+
+                String intro = leadRecord.Is_VIP_Request__c
+                    ? 'Great news! Our Event Coordinator has approved your VIP request for ' + eventName + '.\n\n' +
+                      'Please complete your payment' + (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
+                      ' within ' + expiryLabel + ' to lock in your VIP pass and receive your confirmation email:\n'
+                    : 'Thank you for registering for ' + eventName + '!\n\n' +
+                      'Your registration is currently pending payment. Please complete your payment' +
+                      (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
+                      ' within ' + expiryLabel + ' to confirm your seat:\n';
+
+                String body =
+                    'Hi ' + greeting + ',\n\n' +
+                    intro +
                     paymentUrl + '\n\n' +
-                    'This payment link will expire in ' + 
-                    (expiryMinutes != null ? expiryMinutes : DEFAULT_EXPIRY_MINUTES) + ' minutes.\n\n' +
-                    'Looking forward to seeing you!\n\n' +
-                    'Best regards,\n' +
+                    'Once payment succeeds, your seat will be confirmed immediately and we will email your booking reference.\n\n' +
+                    'Warm regards,\n' +
                     'The Events Team';
-                
+
                 Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
                 mail.setToAddresses(new List<String>{ leadRecord.Email });
                 mail.setSubject(subject);
                 mail.setPlainTextBody(body);
-                
+
                 if (!owes.isEmpty()) {
                     mail.setOrgWideEmailAddressId(owes[0].Id);
                 }
-                
+
                 Messaging.sendEmail(new List<Messaging.SingleEmailMessage>{ mail }, false);
-                
+
             } catch (Exception ex) {
                 System.debug(LoggingLevel.ERROR, 'Payment link email failed: ' + ex.getMessage());
             }
@@ -436,6 +459,78 @@ public without sharing class RazorpayService {
                     update as system payment;
                 }
             }
+        }
+    }
+
+    /**
+     * Cancels a paid Opportunity registration and enqueues a Razorpay refund.
+     * Used by the Opportunity "Refund & Cancel" Quick Action / Flow.
+     */
+    @InvocableMethod(
+        label='Refund and Cancel Registration'
+        description='Initiates a Razorpay refund and marks the Opportunity Closed Lost and Refunded.'
+    )
+    public static void refundAndCancelOpportunities(List<Id> opportunityIds) {
+        if (opportunityIds == null || opportunityIds.isEmpty()) {
+            return;
+        }
+
+        List<Opportunity> opps = [
+            SELECT Id, StageName, Payment_Status__c, Razorpay_Payment_Id__c
+            FROM Opportunity
+            WHERE Id IN :opportunityIds
+            WITH SYSTEM_MODE
+        ];
+
+        Map<Id, Payment__c> paymentByOppId = new Map<Id, Payment__c>();
+        for (Payment__c p : [
+            SELECT Id, Opportunity__c, Amount__c, Razorpay_Payment_Id__c, Status__c
+            FROM Payment__c
+            WHERE Opportunity__c IN :opportunityIds
+              AND Status__c = 'Paid'
+            WITH SYSTEM_MODE
+            ORDER BY CreatedDate DESC
+        ]) {
+            if (!paymentByOppId.containsKey(p.Opportunity__c)) {
+                paymentByOppId.put(p.Opportunity__c, p);
+            }
+        }
+
+        List<Opportunity> oppsToUpdate = new List<Opportunity>();
+        List<Payment__c> paymentsToMark = new List<Payment__c>();
+
+        for (Opportunity opp : opps) {
+            Payment__c pay = paymentByOppId.get(opp.Id);
+            String razorpayPayId = String.isNotBlank(opp.Razorpay_Payment_Id__c)
+                ? opp.Razorpay_Payment_Id__c
+                : (pay != null ? pay.Razorpay_Payment_Id__c : null);
+
+            if (opp.StageName == 'Closed Lost' && opp.Payment_Status__c == 'Refunded') {
+                continue;
+            }
+
+            opp.StageName = 'Closed Lost';
+            if (String.isNotBlank(razorpayPayId)) {
+                opp.Payment_Status__c = 'Refunded';
+                if (pay != null) {
+                    pay.Status__c = 'Refund Required';
+                    pay.Failure_Reason__c = 'Manual refund requested by organizer';
+                    paymentsToMark.add(pay);
+                }
+                System.enqueueJob(new RefundPaymentQueueable(
+                    razorpayPayId,
+                    pay != null ? pay.Amount__c : null,
+                    pay != null ? pay.Id : null
+                ));
+            }
+            oppsToUpdate.add(opp);
+        }
+
+        if (!paymentsToMark.isEmpty()) {
+            update as system paymentsToMark;
+        }
+        if (!oppsToUpdate.isEmpty()) {
+            update as system oppsToUpdate;
         }
     }
 }

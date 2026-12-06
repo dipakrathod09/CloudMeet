@@ -39,9 +39,15 @@ global without sharing class RazorpayWebhookResource {
         response.success = false;
         
         try {
-            // Get raw body and signature
+            // Get raw body and signature (case-insensitive because Site proxies lowercase headers)
             String rawBody = req.requestBody.toString();
-            String signature = req.headers.get('X-Razorpay-Signature');
+            String signature = null;
+            for (String headerKey : req.headers.keySet()) {
+                if (headerKey != null && headerKey.equalsIgnoreCase('X-Razorpay-Signature')) {
+                    signature = req.headers.get(headerKey);
+                    break;
+                }
+            }
             
             // Verify signature
             if (!RazorpayService.verifyWebhookSignature(rawBody, signature)) {
@@ -50,30 +56,31 @@ global without sharing class RazorpayWebhookResource {
                 return response;
             }
             
-            // Parse webhook payload
-            WebhookRequest webhook = (WebhookRequest) JSON.deserialize(
-                rawBody,
-                WebhookRequest.class
-            );
-            
-            if (webhook == null || webhook.payload == null) {
+            // Parse webhook payload (deserializeUntyped required because payload has nested Maps)
+            Map<String, Object> rawWebhook = (Map<String, Object>) JSON.deserializeUntyped(rawBody);
+            String eventType = rawWebhook != null ? (String) rawWebhook.get('event') : null;
+            Map<String, Object> payload = rawWebhook != null
+                ? (Map<String, Object>) rawWebhook.get('payload')
+                : null;
+
+            if (String.isBlank(eventType) || payload == null) {
                 res.statusCode = 400;
                 response.message = 'Invalid payload';
                 return response;
             }
-            
+
             // Route to appropriate handler
-            if (webhook.event == EVENT_PAID) {
-                return handlePaymentSuccess(webhook.payload);
-            } else if (webhook.event == EVENT_EXPIRED) {
-                return handlePaymentExpired(webhook.payload);
-            } else if (webhook.event == EVENT_FAILED) {
-                return handlePaymentFailed(webhook.payload);
+            if (eventType == EVENT_PAID) {
+                return handlePaymentSuccess(payload);
+            } else if (eventType == EVENT_EXPIRED) {
+                return handlePaymentExpired(payload);
+            } else if (eventType == EVENT_FAILED) {
+                return handlePaymentFailed(payload);
             } else {
                 // Unknown event type - acknowledge but don't process
                 res.statusCode = 200;
                 response.success = true;
-                response.message = 'Event type not handled: ' + webhook.event;
+                response.message = 'Event type not handled: ' + eventType;
                 return response;
             }
             
@@ -96,9 +103,9 @@ global without sharing class RazorpayWebhookResource {
         Savepoint sp = Database.setSavepoint();
         
         try {
-            // Extract payment link data
-            Map<String, Object> paymentLink = (Map<String, Object>) payload.get('payment_link');
-            Map<String, Object> paymentData = (Map<String, Object>) payload.get('payment');
+            // Extract payment link data (supports both Razorpay .entity wrapper and flat map)
+            Map<String, Object> paymentLink = extractEntity(payload, 'payment_link');
+            Map<String, Object> paymentData = extractEntity(payload, 'payment');
             
             if (paymentLink == null) {
                 response.message = 'Missing payment_link in payload';
@@ -211,7 +218,11 @@ global without sharing class RazorpayWebhookResource {
             lc.setBypassAccountDedupeCheck(true);
             lc.setBypassContactDedupeCheck(true);
             
-            Database.LeadConvertResult lcr = Database.convertLead(lc, false);
+            Database.LeadConvertResult lcr = Database.convertLead(
+                lc,
+                false,
+                AccessLevel.SYSTEM_MODE
+            );
             
             if (!lcr.isSuccess()) {
                 Database.rollback(sp);
@@ -310,7 +321,11 @@ global without sharing class RazorpayWebhookResource {
         WebhookResponse response = new WebhookResponse();
         
         try {
-            Map<String, Object> paymentLink = (Map<String, Object>) payload.get('payment_link');
+            Map<String, Object> paymentLink = extractEntity(payload, 'payment_link');
+            if (paymentLink == null) {
+                response.message = 'Missing payment_link in payload';
+                return response;
+            }
             String paymentLinkId = (String) paymentLink.get('id');
             
             List<Payment__c> payments = [
@@ -355,7 +370,11 @@ global without sharing class RazorpayWebhookResource {
         WebhookResponse response = new WebhookResponse();
         
         try {
-            Map<String, Object> paymentData = (Map<String, Object>) payload.get('payment');
+            Map<String, Object> paymentData = extractEntity(payload, 'payment');
+            if (paymentData == null) {
+                response.message = 'Missing payment in payload';
+                return response;
+            }
             String paymentId = (String) paymentData.get('id');
             String errorReason = (String) paymentData.get('error_reason');
             
@@ -390,6 +409,18 @@ global without sharing class RazorpayWebhookResource {
             response.message = 'Error processing failure';
             return response;
         }
+    }
+
+
+    private static Map<String, Object> extractEntity(Map<String, Object> payload, String key) {
+        if (payload == null || !payload.containsKey(key)) {
+            return null;
+        }
+        Map<String, Object> wrapper = (Map<String, Object>) payload.get(key);
+        if (wrapper != null && wrapper.containsKey('entity')) {
+            return (Map<String, Object>) wrapper.get('entity');
+        }
+        return wrapper;
     }
 
 

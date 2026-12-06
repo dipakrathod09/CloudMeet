@@ -51,6 +51,28 @@
         </defaultConnector>
         <defaultConnectorLabel>Event Full</defaultConnectorLabel>
         <rules>
+            <name>Already_Paid</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>$Record.Payment_Status__c</leftValueReference>
+                <operator>EqualTo</operator>
+                <rightValue>
+                    <stringValue>Paid</stringValue>
+                </rightValue>
+            </conditions>
+            <conditions>
+                <leftValueReference>$Record.Razorpay_Payment_Id__c</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>END_ELEMENT_1</targetReference>
+            </connector>
+            <label>Already Paid</label>
+        </rules>
+        <rules>
             <name>Seats_Available</name>
             <conditionLogic>and</conditionLogic>
             <conditions>
