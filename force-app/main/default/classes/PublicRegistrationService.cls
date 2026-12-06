@@ -173,7 +173,9 @@ public without sharing class PublicRegistrationService {
         return [
             SELECT Id,
                    Name,
+                   Description,
                    Start_DateTime__c,
+                   Max_Seats__c,
                    Remaining_Seats__c,
                    Allow_Special_Requests__c,
                    Ticket_Price__c
@@ -223,7 +225,13 @@ public without sharing class PublicRegistrationService {
         }
 
         List<Payment__c> payments = [
-            SELECT Id, Status__c, Opportunity__c, Payment_URL__c
+            SELECT Id,
+                   Status__c,
+                   Opportunity__c,
+                   Opportunity__r.Booking_Reference__c,
+                   Opportunity__r.Event_Product__r.Name,
+                   Opportunity__r.Event_Product__r.Start_DateTime__c,
+                   Payment_URL__c
             FROM Payment__c
             WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
             WITH SYSTEM_MODE
@@ -243,6 +251,14 @@ public without sharing class PublicRegistrationService {
         if (payment.Status__c == 'Paid' && payment.Opportunity__c != null) {
             result.put('status', 'CONFIRMED');
             result.put('message', 'Payment successful - Registration confirmed');
+            result.put('bookingReference', payment.Opportunity__r?.Booking_Reference__c);
+            result.put('eventName', payment.Opportunity__r?.Event_Product__r?.Name);
+            if (payment.Opportunity__r?.Event_Product__r?.Start_DateTime__c != null) {
+                result.put(
+                    'eventDate',
+                    payment.Opportunity__r.Event_Product__r.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
+                );
+            }
         } else if (payment.Status__c == 'Refunded' || payment.Status__c == 'Refund Required') {
             result.put('status', 'REFUNDED');
             result.put('message', 'Event sold out - Refund initiated');

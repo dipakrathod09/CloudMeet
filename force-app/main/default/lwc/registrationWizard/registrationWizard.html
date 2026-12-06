@@ -1,4 +1,3 @@
-
 <template>
     <section class="wizard">
 
@@ -6,7 +5,7 @@
         <header class="wizard-header">
             <span class="eyebrow">EVENT REGISTRATION</span>
             <h1>Reserve Your Seat</h1>
-            <p>Learn, connect and grow with our upcoming events.</p>
+            <p>Browse upcoming events, choose your pass, and confirm in under a minute.</p>
         </header>
 
         <!-- Progress Indicator -->
@@ -16,9 +15,9 @@
                     current-step={currentStep}
                     type="base">
 
-                    <lightning-progress-step label="Personal"     value="1"></lightning-progress-step>
-                    <lightning-progress-step label="Professional" value="2"></lightning-progress-step>
-                    <lightning-progress-step label="Event"        value="3"></lightning-progress-step>
+                    <lightning-progress-step label="Choose Event"        value="1"></lightning-progress-step>
+                    <lightning-progress-step label="Your Details"        value="2"></lightning-progress-step>
+                    <lightning-progress-step label="Background &amp; Pay" value="3"></lightning-progress-step>
 
                 </lightning-progress-indicator>
             </div>
@@ -26,7 +25,7 @@
 
         <main class="wizard-body">
 
-            <!-- Loading Spinner (full-page overlay while submitting) -->
+            <!-- Loading Spinner -->
             <template lwc:if={isSubmitting}>
                 <lightning-spinner
                     alternative-text="Processing registration"
@@ -37,17 +36,153 @@
             <!-- Status / Error Message -->
             <template lwc:if={message}>
                 <div class={messageClass} role="alert">
-                    {message}
+                    <span>{message}</span>
+                    <template lwc:if={checkoutUrl}>
+                        <div class="checkout-fallback">
+                            <a href={checkoutUrl} class="checkout-btn">Open Razorpay Checkout &rarr;</a>
+                        </div>
+                    </template>
                 </div>
             </template>
 
-            <!-- ─── STEP 1: PERSONAL ─── -->
+            <!-- ─── STEP 1: CHOOSE EVENT ─── -->
             <template lwc:if={isStepOne}>
 
-                <h2>Personal Information</h2>
+                <h2>Upcoming Events</h2>
+                <p class="subtitle">
+                    Select an event below to continue. Pricing and live seat availability are shown on each card.
+                </p>
+
+                <!-- Search & Filter Bar -->
+                <div class="filter-bar">
+                    <div class="search-box">
+                        <lightning-input
+                            type="search"
+                            variant="label-hidden"
+                            placeholder="Search events by name or topic..."
+                            value={eventSearchTerm}
+                            onchange={handleSearchInput}>
+                        </lightning-input>
+                    </div>
+                    <div class="filter-chips" role="group" aria-label="Filter events">
+                        <template for:each={filterOptions} for:item="opt">
+                            <button
+                                key={opt.value}
+                                type="button"
+                                class={opt.chipClass}
+                                data-filter={opt.value}
+                                onclick={handleFilterClick}>
+                                {opt.label}
+                            </button>
+                        </template>
+                    </div>
+                </div>
+
+                <template lwc:if={isLoadingEvents}>
+                    <div class="loading-row">
+                        <lightning-spinner size="small" alternative-text="Loading events"></lightning-spinner>
+                        <span>Loading upcoming events&hellip;</span>
+                    </div>
+                </template>
+
+                <template lwc:if={eventError}>
+                    <div class="message error" role="alert">
+                        Unable to load events. Please refresh and try again.
+                    </div>
+                </template>
+
+                <template lwc:if={hasFilteredEvents}>
+                    <div class="event-list">
+                        <template for:each={filteredEvents} for:item="event">
+
+                            <button
+                                key={event.Id}
+                                type="button"
+                                class={event.cardClass}
+                                data-id={event.Id}
+                                disabled={event.disabled}
+                                aria-pressed={event.selected}
+                                onclick={handleEventSelect}>
+
+                                <div class="event-content">
+                                    <div class="event-top">
+                                        <h3>{event.Name}</h3>
+                                        <div class="event-badges">
+                                            <span class={event.priceClass}>{event.priceLabel}</span>
+                                            <span class={event.statusClass}>{event.statusLabel}</span>
+                                        </div>
+                                    </div>
+
+                                    <p class="event-date">
+                                        &#128197;&nbsp;
+                                        <lightning-formatted-date-time
+                                            value={event.Start_DateTime__c}
+                                            year="numeric"
+                                            month="long"
+                                            day="2-digit"
+                                            hour="2-digit"
+                                            minute="2-digit"
+                                            time-zone="Asia/Kolkata">
+                                        </lightning-formatted-date-time>
+                                        &nbsp;IST
+                                    </p>
+
+                                    <template lwc:if={event.Description}>
+                                        <p class="event-desc">{event.Description}</p>
+                                    </template>
+
+                                    <template lwc:if={event.showSeatMeter}>
+                                        <div class="seat-meter">
+                                            <div class="seat-track">
+                                                <div class="seat-fill" style={event.seatBarStyle}></div>
+                                            </div>
+                                            <span class="seat-caption">{event.seatCaption}</span>
+                                        </div>
+                                    </template>
+
+                                    <template lwc:if={event.selected}>
+                                        <span class="selected-badge">&#10003;&nbsp;Selected &mdash; click Next to continue</span>
+                                    </template>
+                                    <template lwc:if={event.alreadyRegistered}>
+                                        <span class="registered-badge">&#10003;&nbsp;Already registered with this email</span>
+                                    </template>
+                                </div>
+
+                            </button>
+
+                        </template>
+                    </div>
+                </template>
+
+                <template lwc:if={showEmptyEvents}>
+                    <div class="notice">
+                        No upcoming events match your filter right now.
+                    </div>
+                </template>
+
+                <template lwc:if={showNoEventWarning}>
+                    <div class="message error" role="alert">
+                        Please select an event before continuing.
+                    </div>
+                </template>
+
+            </template>
+
+            <!-- ─── STEP 2: PERSONAL INFORMATION ─── -->
+            <template lwc:if={isStepTwo}>
+
+                <template lwc:if={selectedEventSummary}>
+                    <div class="mini-event-bar">
+                        <span class="mini-label">Selected:</span>
+                        <strong>{selectedEventSummary.name}</strong>
+                        <span class="mini-pill">{selectedEventSummary.priceLabel}</span>
+                    </div>
+                </template>
+
+                <h2>Your Details</h2>
                 <p class="subtitle">
                     Fields marked <span class="req-star">*</span> are required.
-                    Phone is optional.
+                    We'll send your confirmation or payment link to this email.
                 </p>
 
                 <div class="form-grid">
@@ -99,14 +234,56 @@
 
             </template>
 
-            <!-- ─── STEP 2: PROFESSIONAL ─── -->
-            <template lwc:if={isStepTwo}>
+            <!-- ─── STEP 3: PROFESSIONAL & CONFIRM ─── -->
+            <template lwc:if={isStepThree}>
 
-                <h2>Professional Background</h2>
+                <h2>Background &amp; Confirm</h2>
                 <p class="subtitle">
-                    Help us personalise your experience.
-                    Company / College is optional.
+                    Complete your professional profile and confirm your registration below.
                 </p>
+
+                <!-- Order / Registration Summary Card -->
+                <template lwc:if={selectedEventSummary}>
+                    <div class="summary-card">
+                        <div class="summary-main">
+                            <span class="summary-eyebrow">REGISTRATION SUMMARY</span>
+                            <h3>{selectedEventSummary.name}</h3>
+                            <p class="summary-meta">
+                                <lightning-formatted-date-time
+                                    value={selectedEventSummary.startDate}
+                                    year="numeric"
+                                    month="short"
+                                    day="2-digit"
+                                    hour="2-digit"
+                                    minute="2-digit"
+                                    time-zone="Asia/Kolkata">
+                                </lightning-formatted-date-time>
+                                &nbsp;IST &bull; {form.firstName} {form.lastName} ({form.email})
+                            </p>
+                        </div>
+                        <div class="summary-price">
+                            <span class="summary-amount">{selectedEventSummary.priceLabel}</span>
+                            <span class="summary-mode">{selectedEventSummary.modeLabel}</span>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- VIP notice -->
+                <template lwc:if={isVIPRequest}>
+                    <div class="notice vip-notice">
+                        &#9733;&nbsp;Regular seats are fully booked.
+                        Your <strong>VIP Request</strong> will be reviewed by the organiser;
+                        once approved, you will receive an email<template lwc:if={selectedEventSummary.isPaid}> with your payment link</template>.
+                    </div>
+                </template>
+
+                <!-- Waitlist notice -->
+                <template lwc:if={isWaitlistRequest}>
+                    <div class="notice waitlist-notice">
+                        &#128276;&nbsp;This event is currently full. Submit your details to
+                        <strong>join our future events list</strong> so we can reach out when seats or new events open.
+                    </div>
+                </template>
 
                 <div class="form-grid">
 
@@ -151,116 +328,16 @@
 
                 </div>
 
-            </template>
-
-            <!-- ─── STEP 3: EVENT SELECTION ─── -->
-            <template lwc:if={showEvents}>
-
-                <h2>Upcoming Events</h2>
-                <p class="subtitle">
-                    Select an event and click <strong>Confirm Registration</strong>.
-                </p>
-
-                <template lwc:if={isLoadingEvents}>
-                    <div class="loading-row">
-                        <lightning-spinner size="small" alternative-text="Loading events"></lightning-spinner>
-                        <span>Loading events&hellip;</span>
-                    </div>
-                </template>
-
-                <template lwc:if={eventError}>
-                    <div class="message error" role="alert">
-                        Unable to load events. Please refresh and try again.
-                    </div>
-                </template>
-
-                <template lwc:if={hasEvents}>
-                    <div class="event-list">
-                        <template for:each={displayEvents} for:item="event">
-
-                            <button
-                                key={event.Id}
-                                type="button"
-                                class={event.cardClass}
-                                data-id={event.Id}
-                                disabled={event.disabled}
-                                aria-pressed={event.selected}
-                                onclick={handleEventSelect}>
-
-                                <div class="event-content">
-                                    <div class="event-top">
-                                        <h3>{event.Name}</h3>
-                                        <span class={event.statusClass}>{event.statusLabel}</span>
-                                    </div>
-                                    <p class="event-date">
-                                        <lightning-formatted-date-time
-                                            value={event.Start_DateTime__c}
-                                            year="numeric"
-                                            month="long"
-                                            day="2-digit"
-                                            hour="2-digit"
-                                            minute="2-digit"
-                                            time-zone="Asia/Kolkata">
-                                        </lightning-formatted-date-time>
-                                        &nbsp;IST
-                                    </p>
-                                    <p class="event-price">
-                                        <strong>Price:</strong> {event.priceLabel}
-                                    </p>
-                                    <template lwc:if={event.selected}>
-                                        <span class="selected-badge">&#10003;&nbsp;Selected</span>
-                                    </template>
-                                    <template lwc:if={event.alreadyRegistered}>
-                                        <span class="registered-badge">&#10003;&nbsp;You are registered</span>
-                                    </template>
-                                </div>
-
-                            </button>
-
-                        </template>
-                    </div>
-                </template>
-
-                <template lwc:if={showEmptyEvents}>
-                    <div class="notice">
-                        No upcoming events are currently available.
-                    </div>
-                </template>
-
-                <!-- VIP notice -->
-                <template lwc:if={isVIPRequest}>
-                    <div class="notice vip-notice">
-                        &#9733;&nbsp;Regular seats are fully booked.
-                        Your <strong>VIP Request</strong> will be reviewed by the event organiser,
-                        who will notify you by email.
-                    </div>
-                </template>
-
-                <!-- Waitlist notice for full events without VIP -->
-                <template lwc:if={isWaitlistRequest}>
-                    <div class="notice waitlist-notice">
-                        &#128276;&nbsp;This event is currently full. Submit your details to
-                        <strong>join our future events list</strong> so we can reach out when new events open.
-                    </div>
-                </template>
-
-                <!-- inline validation if user hits Submit without picking an event -->
-                <template lwc:if={showNoEventWarning}>
-                    <div class="message error" role="alert">
-                        Please select an event before continuing.
-                    </div>
-                </template>
-
                 <!-- Google reCAPTCHA v2 for Guest Users -->
                 <template lwc:if={showRecaptcha}>
                     <div class="recaptcha-box">
+                        <p class="recaptcha-label">Security Verification</p>
                         <iframe
                             class="recaptcha-frame"
                             src={recaptchaIframeUrl}
                             title="reCAPTCHA verification"
                             frameborder="0"
-                            scrolling="no"
-                            style="width: 100%; height: 90px; border: 0;">
+                            scrolling="no">
                         </iframe>
                     </div>
                     <template lwc:if={showCaptchaWarning}>
@@ -282,6 +359,33 @@
                     </lightning-icon>
                     <h2>{resultTitle}</h2>
                     <p>{resultDescription}</p>
+
+                    <template lwc:if={showSuccessDetails}>
+                        <div class="success-details">
+                            <template lwc:if={successEventName}>
+                                <div class="detail-row">
+                                    <span>Event</span>
+                                    <strong>{successEventName}</strong>
+                                </div>
+                            </template>
+                            <template lwc:if={successEventDate}>
+                                <div class="detail-row">
+                                    <span>Date &amp; Time</span>
+                                    <strong>{successEventDate}</strong>
+                                </div>
+                            </template>
+                            <template lwc:if={successBookingRef}>
+                                <div class="detail-row">
+                                    <span>Booking Reference</span>
+                                    <strong><code>{successBookingRef}</code></strong>
+                                </div>
+                            </template>
+                            <p class="qr-note">
+                                &#127915;&nbsp;Your scannable QR Entry Pass has been sent to your email.
+                            </p>
+                        </div>
+                    </template>
+
                     <lightning-button
                         label="Register for Another Event"
                         variant="brand"
@@ -313,18 +417,19 @@
 
                 <template lwc:else>
                     <lightning-button
-                        label="Next →"
+                        label="Next &rarr;"
                         variant="brand"
-                        onclick={handleNext}>
+                        onclick={handleNext}
+                        disabled={isCheckingDuplicate}>
                     </lightning-button>
                 </template>
 
             </footer>
         </template>
 
-        <div class="inquiry-footer" style="text-align: center; padding: 12px 24px 20px; font-size: 13px; color: #5c6b7f; border-top: 1px solid #eef2f6;">
+        <div class="inquiry-footer">
             Have a question or group booking inquiry?
-            <a href="/eventsvforcesite/apex/EventInquiry" target="_blank" rel="noopener noreferrer" style="color: #0176d3; font-weight: 600; text-decoration: none;">Contact Us →</a>
+            <a href="/eventsvforcesite/apex/EventInquiry" target="_blank" rel="noopener noreferrer">Contact Us &rarr;</a>
         </div>
 
     </section>

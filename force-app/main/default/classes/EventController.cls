@@ -17,7 +17,9 @@ public with sharing class EventController {
         return [
             SELECT Id,
                    Name,
+                   Description,
                    Start_DateTime__c,
+                   Max_Seats__c,
                    Remaining_Seats__c,
                    Allow_Special_Requests__c,
                    Ticket_Price__c
