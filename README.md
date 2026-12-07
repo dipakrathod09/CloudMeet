@@ -20,6 +20,10 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
 ### Dark Theme — Neutral Graphite
 ![CloudMeet Dark Theme](docs/screenshots/cloudmeet-dark.png)
 
+### Web-to-Lead Event Inquiry — Light & Dark Themes
+![CloudMeet Inquiry Light Theme](docs/screenshots/cloudmeet-inquiry-light.png)
+![CloudMeet Inquiry Dark Theme](docs/screenshots/cloudmeet-inquiry-dark.png)
+
 ---
 
 ## Architecture Overview
@@ -77,7 +81,7 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
 
 ```text
 docs/
-└── screenshots/          # Verified Light & Dark theme screenshots of live CloudMeet
+└── screenshots/          # Verified Light & Dark theme screenshots (Portal & Web-to-Lead Inquiry)
 force-app/main/default/
 ├── applications/         # Event_Organizer & Event_Approver Lightning apps
 ├── approvalProcesses/    # Lead.VIP_Lead_Approval, Opportunity.VIP_Opportunity_Approval
