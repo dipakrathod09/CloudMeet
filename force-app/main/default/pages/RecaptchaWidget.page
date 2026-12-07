@@ -1,63 +1,122 @@
-<apex:page controller="RecaptchaService" showHeader="false" sidebar="false" standardStylesheets="false" applyHtmlTag="true" applyBodyTag="true">
-    <html>
-        <head>
-            <meta charset="UTF-8" />
-            <style>
-                html, body {
-                    margin: 0;
-                    padding: 0;
-                    background: transparent;
-                    overflow: hidden;
-                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                }
-                .wrap {
-                    display: flex;
-                    justify-content: flex-start;
-                    padding: 2px 0;
-                }
-            </style>
-            <apex:outputPanel rendered="{!isEnabled}" layout="none">
-                <script src="https://www.google.com/recaptcha/api.js?onload=onRecaptchaLoad&render=explicit" async="async" defer="defer"></script>
-                <script>
-                    var widgetId = null;
+<apex:page controller="RecaptchaService" showHeader="false" sidebar="false" standardStylesheets="false" applyHtmlTag="false" applyBodyTag="false" docType="html-5.0">
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <style>
+            * { box-sizing: border-box; }
+            html, body {
+                margin: 0;
+                padding: 0;
+                background: transparent;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            }
+            .wrap {
+                display: flex;
+                justify-content: flex-start;
+                align-items: flex-start;
+                padding: 4px 2px;
+                min-height: 86px;
+            }
+        </style>
+        <apex:outputPanel rendered="{!isEnabled}" layout="none">
+            <script src="https://www.google.com/recaptcha/api.js?onload=onRecaptchaLoad&amp;render=explicit" async="async" defer="defer"></script>
+            <script>
+                var widgetId = null;
+                var lastSentHeight = 0;
 
-                    function notifyParent(type, token) {
-                        window.parent.postMessage(
-                            { source: 'recaptcha-widget', type: type, token: token || '' },
-                            window.location.origin
-                        );
+                function notifyParent(type, extra) {
+                    var payload = Object.assign({ source: 'recaptcha-widget', type: type }, extra || {});
+                    window.parent.postMessage(payload, window.location.origin);
+                }
+
+                function measureAndResize() {
+                    var height = 96;
+                    var container = document.getElementById('recaptcha-container');
+                    if (container) {
+                        var rect = container.getBoundingClientRect();
+                        if (rect.height > 0) {
+                            height = Math.max(height, Math.ceil(rect.bottom + 8));
+                        }
                     }
 
-                    function onRecaptchaLoad() {
-                        widgetId = grecaptcha.render('recaptcha-container', {
-                            sitekey: '{!JSENCODE(siteKey)}',
-                            callback: function (token) {
-                                notifyParent('CAPTCHA_SUCCESS', token);
-                            },
-                            'expired-callback': function () {
-                                notifyParent('CAPTCHA_EXPIRED', '');
-                            },
-                            'error-callback': function () {
-                                notifyParent('CAPTCHA_ERROR', '');
-                            }
+                    // Check Google reCAPTCHA challenge popup containers injected into body
+                    var frames = document.querySelectorAll('iframe');
+                    for (var i = 0; i < frames.length; i++) {
+                        var f = frames[i];
+                        var r = f.getBoundingClientRect();
+                        var style = window.getComputedStyle(f);
+                        var parentStyle = f.parentElement ? window.getComputedStyle(f.parentElement) : null;
+                        var grandStyle = (f.parentElement && f.parentElement.parentElement)
+                            ? window.getComputedStyle(f.parentElement.parentElement)
+                            : null;
+                        var isHidden =
+                            style.visibility === 'hidden' ||
+                            style.display === 'none' ||
+                            (parentStyle && (parentStyle.visibility === 'hidden' || parentStyle.opacity === '0')) ||
+                            (grandStyle && (grandStyle.visibility === 'hidden' || grandStyle.opacity === '0'));
+
+                        if (!isHidden && r.width > 100 && r.height > 100) {
+                            height = Math.max(height, Math.ceil(r.bottom + 16));
+                        }
+                    }
+
+                    if (Math.abs(height - lastSentHeight) > 4) {
+                        lastSentHeight = height;
+                        notifyParent('CAPTCHA_RESIZE', { height: height });
+                    }
+                }
+
+                function startSizeWatcher() {
+                    if (typeof MutationObserver !== 'undefined') {
+                        var observer = new MutationObserver(function () {
+                            measureAndResize();
                         });
-                        notifyParent('CAPTCHA_READY', '');
+                        observer.observe(document.body, {
+                            childList: true,
+                            subtree: true,
+                            attributes: true,
+                            attributeFilter: ['style', 'class']
+                        });
                     }
+                    setInterval(measureAndResize, 300);
+                    measureAndResize();
+                }
 
-                    window.addEventListener('message', function (event) {
-                        if (event.origin !== window.location.origin) return;
-                        if (event.data && event.data.type === 'RESET_CAPTCHA' && widgetId !== null) {
-                            grecaptcha.reset(widgetId);
-                            notifyParent('CAPTCHA_EXPIRED', '');
+                function onRecaptchaLoad() {
+                    widgetId = grecaptcha.render('recaptcha-container', {
+                        sitekey: '{!JSENCODE(siteKey)}',
+                        callback: function (token) {
+                            notifyParent('CAPTCHA_SUCCESS', { token: token });
+                            setTimeout(measureAndResize, 150);
+                        },
+                        'expired-callback': function () {
+                            notifyParent('CAPTCHA_EXPIRED', { token: '' });
+                            setTimeout(measureAndResize, 150);
+                        },
+                        'error-callback': function () {
+                            notifyParent('CAPTCHA_ERROR', { token: '' });
                         }
                     });
-                </script>
-            </apex:outputPanel>
-        </head>
-        <body>
-            <div class="wrap">
-                <div id="recaptcha-container"></div>
-            </div>
-        </body>
-    </html>
+                    notifyParent('CAPTCHA_READY', {});
+                    startSizeWatcher();
+                }
+
+                window.addEventListener('message', function (event) {
+                    if (event.origin !== window.location.origin) return;
+                    if (event.data && event.data.type === 'RESET_CAPTCHA' && widgetId !== null) {
+                        grecaptcha.reset(widgetId);
+                        notifyParent('CAPTCHA_EXPIRED', { token: '' });
+                        setTimeout(measureAndResize, 150);
+                    }
+                });
+            </script>
+        </apex:outputPanel>
+    </head>
+    <body>
+        <div class="wrap">
+            <div id="recaptcha-container"></div>
+        </div>
+    </body>
+</html>
 </apex:page>

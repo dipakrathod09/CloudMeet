@@ -94,6 +94,7 @@ export default class RegistrationWizard extends LightningElement {
     showNoEventWarning = false;
     showCaptchaWarning = false;
     captchaToken = '';
+    recaptchaIframeHeight = 104;
     recaptchaIframeUrl = '/eventsvforcesite/apex/RecaptchaWidget';
     registeredEventIds = [];
     pollingPaymentStatus = false;
@@ -141,16 +142,24 @@ export default class RegistrationWizard extends LightningElement {
         return this.isGuestUser;
     }
 
+    get recaptchaFrameStyle() {
+        return `height: ${this.recaptchaIframeHeight}px;`;
+    }
+
     handleCaptchaMessage(event) {
         if (event.origin !== window.location.origin) return;
         const payload = event.data;
         if (!payload || payload.source !== 'recaptcha-widget') return;
 
-        if (payload.type === 'CAPTCHA_SUCCESS') {
+        if (payload.type === 'CAPTCHA_RESIZE' && payload.height) {
+            this.recaptchaIframeHeight = Math.max(96, Math.min(720, Number(payload.height)));
+        } else if (payload.type === 'CAPTCHA_SUCCESS') {
             this.captchaToken = payload.token || '';
             this.showCaptchaWarning = false;
+            this.recaptchaIframeHeight = 104;
         } else if (payload.type === 'CAPTCHA_EXPIRED' || payload.type === 'CAPTCHA_ERROR') {
             this.captchaToken = '';
+            this.recaptchaIframeHeight = 104;
         }
     }
 
