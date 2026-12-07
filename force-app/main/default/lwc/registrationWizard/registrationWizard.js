@@ -6,7 +6,6 @@ import getRegisteredEventIds    from '@salesforce/apex/PublicRegistrationService
 import getPendingPaymentByEmail from '@salesforce/apex/PublicRegistrationService.getPendingPaymentByEmail';
 import getPaymentStatus         from '@salesforce/apex/EventController.getPaymentStatus';
 import lookupRegistration       from '@salesforce/apex/PublicRegistrationService.lookupRegistration';
-import cloudmeetBrand           from '@salesforce/resourceUrl/cloudmeetBrand';
 import { refreshApex }          from '@salesforce/apex';
 import isGuest                  from '@salesforce/user/isGuest';
 
@@ -54,12 +53,6 @@ const FILTER_TABS = [
     { label: 'Open Seats', value: 'OPEN' }
 ];
 
-const STEP_META = [
-    { num: 1, label: 'Choose Event' },
-    { num: 2, label: 'Your Details' },
-    { num: 3, label: 'Review & Submit' }
-];
-
 
 // ─── INITIAL STATE ───────────────────────────────────────────────────────────
 
@@ -79,6 +72,8 @@ const INITIAL_FORM = {
 // ─── COMPONENT ───────────────────────────────────────────────────────────────
 
 export default class RegistrationWizard extends LightningElement {
+
+    // ── State ─────────────────────────────────────────────────────────────────
 
     mode = 'register'; // 'register' | 'track'
     step = 1;
@@ -114,6 +109,7 @@ export default class RegistrationWizard extends LightningElement {
     successEventDate = '';
     successBookingRef = '';
 
+    // Track registration lookup state
     lookupEmail = '';
     lookupToken = '';
     lookupError = '';
@@ -121,9 +117,8 @@ export default class RegistrationWizard extends LightningElement {
     hasLookupSubmitted = false;
     lookupResults = [];
 
-    get heroImageUrl() {
-        return `${cloudmeetBrand}/images/hero-event.jpg`;
-    }
+
+    // ── Dropdown option lists ──────────────────────────────────────────────────
 
     get jobTitleOptions()      { return JOB_TITLE_OPTIONS; }
     get qualificationOptions() { return QUALIFICATION_OPTIONS; }
@@ -166,16 +161,6 @@ export default class RegistrationWizard extends LightningElement {
             this.openRegisterMode();
             this.scrollToEvents();
         }
-    }
-
-    handleOpenTrackClick() {
-        this.openTrackMode();
-        window.dispatchEvent(new CustomEvent('cmnavigate', { detail: { view: 'track' } }));
-    }
-
-    handleOpenRegisterClick() {
-        this.openRegisterMode();
-        window.dispatchEvent(new CustomEvent('cmnavigate', { detail: { view: 'events' } }));
     }
 
     scrollToEvents() {
@@ -355,29 +340,11 @@ export default class RegistrationWizard extends LightningElement {
     get isTrackMode() { return this.mode === 'track'; }
     get showHero()    { return this.mode === 'register' && this.step === 1 && !this.isComplete; }
     get showForm()    { return this.mode === 'register' && !this.isComplete; }
+    get currentStep() { return String(this.step); }
     get isStepOne()   { return this.showForm && this.step === 1; }
     get isStepTwo()   { return this.showForm && this.step === 2; }
     get isStepThree() { return this.showForm && this.step === 3; }
     get disableBack() { return this.step === 1 || this.isSubmitting || this.isCheckingDuplicate; }
-
-    get progressSteps() {
-        return STEP_META.map((item, idx) => {
-            const isCompleted = item.num < this.step;
-            const isActive    = item.num === this.step;
-            const stateClass  = isCompleted ? 'completed' : (isActive ? 'active' : 'upcoming');
-            const stateLabel  = isCompleted ? 'Completed' : (isActive ? 'In progress' : 'Upcoming');
-            return {
-                num: item.num,
-                label: item.label,
-                isCompleted,
-                ariaCurrent: isActive ? 'step' : null,
-                stateLabel,
-                itemClass: `cm-step ${stateClass}`,
-                showConnector: idx < STEP_META.length - 1,
-                connectorClass: isCompleted ? 'cm-step-line filled' : 'cm-step-line'
-            };
-        });
-    }
 
     get filterOptions() {
         return FILTER_TABS.map(tab => ({
@@ -395,9 +362,9 @@ export default class RegistrationWizard extends LightningElement {
         if (!ev) return null;
         const price = Number(ev.Ticket_Price__c ?? 0);
         const isPaid = price > 0;
-        let modeLabel = isPaid ? 'Checkout Required' : 'Standard Entry';
+        let modeLabel = isPaid ? 'Instant Checkout' : 'Free Entry';
         if (this.isVIPRequest) {
-            modeLabel = isPaid ? 'VIP Request (Approval + Payment)' : 'VIP Request (Approval Required)';
+            modeLabel = isPaid ? 'VIP Request (Pay if Approved)' : 'VIP Request';
         } else if (this.isWaitlistRequest) {
             modeLabel = 'Future Event List';
         }
@@ -435,12 +402,12 @@ export default class RegistrationWizard extends LightningElement {
 
         if (this.isVIPRequest) {
             return price > 0
-                ? `Submit VIP Request (${formattedPrice} upon approval)`
+                ? `Submit VIP Request (${formattedPrice} if approved)`
                 : 'Submit VIP Request';
         }
         if (this.isWaitlistRequest) return 'Join Future Event List';
         if (price > 0) return `Proceed to Pay ${formattedPrice} →`;
-        return 'Complete Registration';
+        return 'Reserve Free Seat ✓';
     }
 
     get messageClass() {
@@ -850,32 +817,32 @@ export default class RegistrationWizard extends LightningElement {
 
     get resultTitle() {
         if (this.resultStatus === 'REQUEST_RECEIVED') {
-            if (this.submittedRequestType === 'VIP')      return 'VIP Request Submitted';
-            if (this.submittedRequestType === 'WAITLIST') return 'Added to Future Event List';
-            return 'Registration Received';
+            if (this.submittedRequestType === 'VIP')      return 'VIP Request Submitted!';
+            if (this.submittedRequestType === 'WAITLIST') return 'Added to Future Event List!';
+            return 'Registration Received!';
         }
-        if (this.resultStatus === 'Confirmed')      return 'Registration Confirmed';
-        if (this.resultStatus === 'WAITLIST_ADDED') return 'Added to Future Event List';
-        return 'VIP Request Submitted';
+        if (this.resultStatus === 'Confirmed')      return 'Registration Confirmed!';
+        if (this.resultStatus === 'WAITLIST_ADDED') return 'Added to Future Event List!';
+        return 'VIP Request Submitted!';
     }
 
     get resultDescription() {
         if (this.resultStatus === 'REQUEST_RECEIVED') {
             if (this.submittedRequestType === 'VIP') {
                 return this.submittedIsPaidEvent
-                    ? 'Your VIP request is pending organiser approval. Your seat is not confirmed yet; if approved, you will receive an email with your payment link.'
-                    : 'Your VIP request is pending organiser approval. Your seat is not confirmed until an organiser reviews your request.';
+                    ? 'Your VIP request is pending organiser approval. Once approved, you will receive an email with your payment link to confirm your seat.'
+                    : 'Your VIP request is pending organiser approval. We will notify you of the decision by email.';
             }
             if (this.submittedRequestType === 'WAITLIST') {
-                return 'This event is currently full. Your contact details have been saved for upcoming events.';
+                return 'This event is currently full. We\'ve saved your details and will contact you when new events open.';
             }
-            return 'Your registration has been processed. Check your email for your registration details.';
+            return 'Your registration has been received! Check your email for your confirmation and CloudMeet QR Entry Pass.';
         }
         if (this.resultStatus === 'Confirmed') {
-            return 'Your seat is reserved. Confirmation details and your entry pass have been sent to your email.';
+            return 'Your seat has been reserved. Your confirmation and CloudMeet QR Entry Pass have been sent to your email.';
         }
         if (this.resultStatus === 'WAITLIST_ADDED') {
-            return 'This event is currently full. Your contact details have been saved for upcoming events.';
+            return 'This event is currently full. We\'ve saved your details and will contact you when new events open.';
         }
         return 'Your VIP request is pending organiser approval. We will notify you of the decision by email.';
     }

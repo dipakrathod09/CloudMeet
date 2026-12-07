@@ -20,27 +20,13 @@
 
             <!-- Desktop Navigation -->
             <nav class="cm-nav" aria-label="Primary navigation">
-                <a
-                    href="#events-top"
-                    class={eventsLinkClass}
-                    data-target="events"
-                    aria-current={eventsAriaCurrent}
-                    onclick={handleNavClick}>
+                <a href="#events-top" class="cm-nav-link" data-target="events" onclick={handleNavClick}>
                     Explore Events
                 </a>
-                <a
-                    href="#track-registration"
-                    class={trackLinkClass}
-                    data-target="track"
-                    aria-current={trackAriaCurrent}
-                    onclick={handleNavClick}>
+                <a href="#track-registration" class="cm-nav-link" data-target="track" onclick={handleNavClick}>
                     Track Registration
                 </a>
-                <a
-                    href="/eventsvforcesite/apex/EventInquiry"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="cm-nav-link">
+                <a href="/eventsvforcesite/apex/EventInquiry" target="_blank" rel="noopener noreferrer" class="cm-nav-link">
                     Contact Us
                 </a>
             </nav>
@@ -109,10 +95,10 @@
         <!-- Mobile Drawer -->
         <template lwc:if={mobileMenuOpen}>
             <nav class="cm-mobile-nav" aria-label="Mobile navigation">
-                <a href="#events-top" class={mobileEventsClass} data-target="events" onclick={handleNavClick}>
+                <a href="#events-top" class="cm-mobile-link" data-target="events" onclick={handleNavClick}>
                     Explore Events
                 </a>
-                <a href="#track-registration" class={mobileTrackClass} data-target="track" onclick={handleNavClick}>
+                <a href="#track-registration" class="cm-mobile-link" data-target="track" onclick={handleNavClick}>
                     Track Registration
                 </a>
                 <a href="/eventsvforcesite/apex/EventInquiry" target="_blank" rel="noopener noreferrer" class="cm-mobile-link">
