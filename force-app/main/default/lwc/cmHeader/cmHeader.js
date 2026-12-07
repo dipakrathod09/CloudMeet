@@ -6,6 +6,7 @@ export default class CmHeader extends LightningElement {
     themePref = 'system';
     resolvedTheme = 'light';
     mobileMenuOpen = false;
+    activeView = 'events';
 
     connectedCallback() {
         this.initTheme();
@@ -18,11 +19,22 @@ export default class CmHeader extends LightningElement {
         if (this._mq.addEventListener) {
             this._mq.addEventListener('change', this._boundMedia);
         }
+
+        this._boundNav = (event) => {
+            const view = event?.detail?.view;
+            if (view === 'events' || view === 'track') {
+                this.activeView = view;
+            }
+        };
+        window.addEventListener('cmnavigate', this._boundNav);
     }
 
     disconnectedCallback() {
         if (this._mq && this._mq.removeEventListener && this._boundMedia) {
             this._mq.removeEventListener('change', this._boundMedia);
+        }
+        if (this._boundNav) {
+            window.removeEventListener('cmnavigate', this._boundNav);
         }
     }
 
@@ -68,6 +80,13 @@ export default class CmHeader extends LightningElement {
     get darkBtnClass()   { return `cm-theme-btn ${this.isDark ? 'active' : ''}`; }
     get systemBtnClass() { return `cm-theme-btn ${this.isSystem ? 'active' : ''}`; }
 
+    get eventsLinkClass()  { return `cm-nav-link ${this.activeView === 'events' ? 'active' : ''}`; }
+    get trackLinkClass()   { return `cm-nav-link ${this.activeView === 'track' ? 'active' : ''}`; }
+    get mobileEventsClass() { return `cm-mobile-link ${this.activeView === 'events' ? 'active' : ''}`; }
+    get mobileTrackClass()  { return `cm-mobile-link ${this.activeView === 'track' ? 'active' : ''}`; }
+    get eventsAriaCurrent() { return this.activeView === 'events' ? 'page' : null; }
+    get trackAriaCurrent()  { return this.activeView === 'track' ? 'page' : null; }
+
     handleThemeSelect(event) {
         const chosen = event.currentTarget.dataset.theme;
         this.applyTheme(chosen);
@@ -80,6 +99,7 @@ export default class CmHeader extends LightningElement {
     handleBrandClick(event) {
         event.preventDefault();
         this.mobileMenuOpen = false;
+        this.activeView = 'events';
         window.dispatchEvent(new CustomEvent('cmnavigate', { detail: { view: 'events' } }));
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -92,6 +112,7 @@ export default class CmHeader extends LightningElement {
         }
         event.preventDefault();
         this.mobileMenuOpen = false;
+        this.activeView = target;
         window.dispatchEvent(new CustomEvent('cmnavigate', { detail: { view: target } }));
     }
 }

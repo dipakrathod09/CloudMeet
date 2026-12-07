@@ -1,161 +1,146 @@
 <template>
     <div class="cm-page">
 
-        <!-- ─── CALM UI HERO (shown on landing / Step 1 before completion) ─── -->
+        <!-- ─── OPEN TWO-COLUMN HERO ─── -->
         <template lwc:if={showHero}>
-            <section class="cm-hero" aria-label="Welcome to CloudMeet">
-                <div class="cm-hero-content">
-                    <span class="cm-hero-eyebrow">CLOUDMEET &bull; DISCOVER. REGISTER. CONNECT.</span>
+            <section class="cm-hero" aria-label="Discover upcoming events">
+                <div class="cm-hero-text">
                     <h1 class="cm-hero-title">Discover experiences that bring us together.</h1>
                     <p class="cm-hero-desc">
-                        Explore events that inspire, connect with like-minded people and create meaningful experiences.
+                        Browse upcoming events, check live seat availability and complete your registration online.
                     </p>
                     <div class="cm-hero-actions">
                         <button type="button" class="cm-btn cm-btn-primary" onclick={scrollToEvents}>
                             Explore Events
                         </button>
-                        <button type="button" class="cm-btn cm-btn-secondary" onclick={openTrackMode}>
+                        <button type="button" class="cm-btn cm-btn-secondary" onclick={handleOpenTrackClick}>
                             Track Registration
                         </button>
                     </div>
                 </div>
-                <div class="cm-hero-steps" aria-label="How CloudMeet works">
-                    <div class="cm-how-item">
-                        <span class="cm-how-num">01</span>
-                        <div>
-                            <strong>Discover</strong>
-                            <p>Find upcoming events with real-time seats and pricing.</p>
-                        </div>
-                    </div>
-                    <div class="cm-how-item">
-                        <span class="cm-how-num">02</span>
-                        <div>
-                            <strong>Register</strong>
-                            <p>Reserve free, paid, or VIP passes in three calm steps.</p>
-                        </div>
-                    </div>
-                    <div class="cm-how-item">
-                        <span class="cm-how-num">03</span>
-                        <div>
-                            <strong>Connect</strong>
-                            <p>Receive your instant QR Entry Pass straight to your inbox.</p>
-                        </div>
-                    </div>
+                <div class="cm-hero-media">
+                    <img
+                        src={heroImageUrl}
+                        alt="Calm sunlit conference workspace prepared for an event session"
+                        class="cm-hero-photo" />
                 </div>
             </section>
         </template>
 
         <!-- ─── TRACK REGISTRATION MODE ─── -->
         <template lwc:if={isTrackMode}>
-            <section id="track-registration" class="wizard">
-                <header class="wizard-header">
-                    <span class="eyebrow">REGISTRATION STATUS</span>
+            <section id="track-registration" class="cm-surface-card cm-track-card">
+                <div class="cm-section-head">
                     <h2>Track Your Registration</h2>
-                    <p>Enter your email and Booking Reference (or Last Name) to check your seat, VIP request, or payment status.</p>
-                </header>
+                    <p class="subtitle">
+                        Enter your email address along with your Booking Reference or Last Name to check seat confirmation, VIP approval status, or pending payment.
+                    </p>
+                </div>
 
-                <main class="wizard-body">
-                    <template lwc:if={lookupError}>
-                        <div class="message error" role="alert">{lookupError}</div>
-                    </template>
+                <template lwc:if={lookupError}>
+                    <div class="message error" role="alert">{lookupError}</div>
+                </template>
 
-                    <div class="form-grid">
-                        <lightning-input
-                            type="email"
-                            label="Email Address"
-                            value={lookupEmail}
-                            placeholder="you@example.com"
-                            onchange={handleLookupEmailChange}
-                            required>
-                        </lightning-input>
-                        <lightning-input
-                            type="text"
-                            label="Booking Reference or Last Name"
-                            value={lookupToken}
-                            placeholder="e.g. BOOK-0031 or Doe"
-                            onchange={handleLookupTokenChange}
-                            required>
-                        </lightning-input>
-                    </div>
+                <div class="form-grid">
+                    <lightning-input
+                        type="email"
+                        label="Email Address"
+                        value={lookupEmail}
+                        placeholder="you@example.com"
+                        onchange={handleLookupEmailChange}
+                        required>
+                    </lightning-input>
+                    <lightning-input
+                        type="text"
+                        label="Booking Reference or Last Name"
+                        value={lookupToken}
+                        placeholder="e.g. BOOK-0031 or Doe"
+                        onchange={handleLookupTokenChange}
+                        required>
+                    </lightning-input>
+                </div>
 
-                    <div class="track-actions">
-                        <button type="button" class="cm-btn cm-btn-secondary" onclick={openRegisterMode}>
-                            &larr; Back to Events
-                        </button>
-                        <button type="button" class="cm-btn cm-btn-primary" onclick={handleLookupSubmit} disabled={isLookingUp}>
-                            <template lwc:if={isLookingUp}>Searching&hellip;</template>
-                            <template lwc:else>Check Status</template>
-                        </button>
-                    </div>
+                <div class="cm-actions-bar">
+                    <button type="button" class="cm-btn cm-btn-secondary" onclick={handleOpenRegisterClick}>
+                        &larr; Back to Events
+                    </button>
+                    <button type="button" class="cm-btn cm-btn-primary" onclick={handleLookupSubmit} disabled={isLookingUp}>
+                        <template lwc:if={isLookingUp}>Searching&hellip;</template>
+                        <template lwc:else>Check Status</template>
+                    </button>
+                </div>
 
-                    <template lwc:if={hasLookupSubmitted}>
-                        <template lwc:if={lookupResults.length}>
-                            <div class="lookup-list">
-                                <template for:each={lookupResults} for:item="item">
-                                    <article key={item.id} class="lookup-card">
-                                        <div class="lookup-top">
-                                            <div>
-                                                <h3>{item.eventName}</h3>
-                                                <p class="lookup-date">{item.eventDate}</p>
-                                            </div>
-                                            <span class={item.badgeClass}>{item.statusLabel}</span>
+                <template lwc:if={hasLookupSubmitted}>
+                    <template lwc:if={lookupResults.length}>
+                        <div class="lookup-list">
+                            <template for:each={lookupResults} for:item="item">
+                                <article key={item.id} class="lookup-card">
+                                    <div class="lookup-top">
+                                        <div>
+                                            <h3>{item.eventName}</h3>
+                                            <p class="lookup-date">{item.eventDate}</p>
                                         </div>
-                                        <div class="lookup-meta">
-                                            <span>Reference: <code class="cm-mono">{item.bookingReference}</code></span>
-                                            <template lwc:if={item.checkedIn}>
-                                                <span class="status available">Checked In</span>
-                                            </template>
-                                        </div>
-                                        <template lwc:if={item.paymentUrl}>
-                                            <div class="lookup-pay">
-                                                <a href={item.paymentUrl} class="cm-btn cm-btn-primary">
-                                                    Complete Payment &rarr;
-                                                </a>
-                                            </div>
+                                        <span class={item.badgeClass}>{item.statusLabel}</span>
+                                    </div>
+                                    <div class="lookup-meta">
+                                        <span>Reference: <code class="cm-mono">{item.bookingReference}</code></span>
+                                        <template lwc:if={item.checkedIn}>
+                                            <span class="status available">Checked In</span>
                                         </template>
-                                    </article>
-                                </template>
-                            </div>
-                        </template>
-                        <template lwc:else>
-                            <div class="notice">
-                                No matching registrations found for that email and Booking Reference / Last Name.
-                            </div>
-                        </template>
+                                    </div>
+                                    <template lwc:if={item.paymentUrl}>
+                                        <div class="lookup-pay">
+                                            <a href={item.paymentUrl} class="cm-btn cm-btn-primary">
+                                                Complete Payment &rarr;
+                                            </a>
+                                        </div>
+                                    </template>
+                                </article>
+                            </template>
+                        </div>
                     </template>
-                </main>
+                    <template lwc:else>
+                        <div class="notice">
+                            No matching registrations found for that email and Booking Reference / Last Name.
+                        </div>
+                    </template>
+                </template>
             </section>
         </template>
 
-        <!-- ─── MAIN REGISTRATION WIZARD ─── -->
+        <!-- ─── MAIN REGISTRATION SECTION ─── -->
         <template lwc:else>
-            <section id="events-top" class="wizard">
+            <section id="events-top" class="cm-reg-section" aria-label="Event discovery and registration">
 
-                <!-- Header -->
-                <header class="wizard-header">
-                    <span class="eyebrow">CLOUDMEET REGISTRATION</span>
-                    <h2>Reserve Your Seat</h2>
-                    <p>Simple, transparent registration with instant confirmation.</p>
-                </header>
-
-                <!-- Progress Indicator -->
+                <!-- Custom CloudMeet Stepper -->
                 <template lwc:if={showForm}>
-                    <div class="progress">
-                        <lightning-progress-indicator
-                            current-step={currentStep}
-                            type="base">
-
-                            <lightning-progress-step label="Choose Event"         value="1"></lightning-progress-step>
-                            <lightning-progress-step label="Your Details"         value="2"></lightning-progress-step>
-                            <lightning-progress-step label="Background &amp; Pay" value="3"></lightning-progress-step>
-
-                        </lightning-progress-indicator>
-                    </div>
+                    <nav class="cm-stepper" aria-label="Registration progress">
+                        <template for:each={progressSteps} for:item="s">
+                            <div key={s.num} class={s.itemClass} aria-current={s.ariaCurrent}>
+                                <div class="cm-step-circle">
+                                    <template lwc:if={s.isCompleted}>
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M20 6 9 17l-5-5"></path>
+                                        </svg>
+                                    </template>
+                                    <template lwc:else>
+                                        <span>{s.num}</span>
+                                    </template>
+                                </div>
+                                <div class="cm-step-text">
+                                    <span class="cm-step-label">{s.label}</span>
+                                    <span class="cm-step-state">{s.stateLabel}</span>
+                                </div>
+                                <template lwc:if={s.showConnector}>
+                                    <div class={s.connectorClass} aria-hidden="true"></div>
+                                </template>
+                            </div>
+                        </template>
+                    </nav>
                 </template>
 
-                <main class="wizard-body">
-
-                    <!-- Loading Spinner -->
+                <!-- Processing Spinner -->
+                <div class="cm-rel-wrap">
                     <template lwc:if={isSubmitting}>
                         <lightning-spinner
                             alternative-text="Processing registration"
@@ -175,14 +160,13 @@
                         </div>
                     </template>
 
-                    <!-- ─── STEP 1: CHOOSE EVENT ─── -->
+                    <!-- ─── STEP 1: CHOOSE EVENT (Open layout, cards provide grouping) ─── -->
                     <template lwc:if={isStepOne}>
-
                         <div class="step-head">
                             <div>
                                 <h2>Upcoming Events</h2>
                                 <p class="subtitle">
-                                    Select an event below to continue. Live seat availability and pricing are shown on every card.
+                                    Select an event to continue. Live seat availability and ticket pricing are displayed on each card.
                                 </p>
                             </div>
                             <template lwc:if={hasFilteredEvents}>
@@ -231,7 +215,6 @@
                         <template lwc:if={hasFilteredEvents}>
                             <div class="event-list">
                                 <template for:each={filteredEvents} for:item="event">
-
                                     <button
                                         key={event.Id}
                                         type="button"
@@ -292,16 +275,14 @@
                                                 <span class="registered-badge">&#10003;&nbsp;Already registered with this email</span>
                                             </template>
                                         </div>
-
                                     </button>
-
                                 </template>
                             </div>
                         </template>
 
                         <template lwc:if={showEmptyEvents}>
                             <div class="notice">
-                                No upcoming events match your filter right now.
+                                No upcoming events match your current filter.
                             </div>
                         </template>
 
@@ -311,177 +292,194 @@
                             </div>
                         </template>
 
+                        <div class="cm-actions-bar">
+                            <span></span>
+                            <button
+                                type="button"
+                                class="cm-btn cm-btn-primary"
+                                onclick={handleNext}
+                                disabled={isCheckingDuplicate}>
+                                Next: Your Details &rarr;
+                            </button>
+                        </div>
                     </template>
 
-                    <!-- ─── STEP 2: PERSONAL INFORMATION ─── -->
+                    <!-- ─── STEP 2: YOUR DETAILS (Grouped cleanly inside one surface card) ─── -->
                     <template lwc:if={isStepTwo}>
+                        <div class="cm-surface-card">
+                            <template lwc:if={selectedEventSummary}>
+                                <div class="mini-event-bar">
+                                    <span>Selected event:</span>
+                                    <strong>{selectedEventSummary.name}</strong>
+                                    <span class="mini-pill">{selectedEventSummary.priceLabel}</span>
+                                </div>
+                            </template>
 
-                        <template lwc:if={selectedEventSummary}>
-                            <div class="mini-event-bar">
-                                <span class="mini-label">Selected:</span>
-                                <strong>{selectedEventSummary.name}</strong>
-                                <span class="mini-pill">{selectedEventSummary.priceLabel}</span>
+                            <h2>Your Details</h2>
+                            <p class="subtitle">
+                                Fields marked <span class="req-star">*</span> are required. Confirmation details or payment links will be sent to your email address.
+                            </p>
+
+                            <div class="form-grid">
+                                <lightning-input
+                                    label="First Name"
+                                    data-field="firstName"
+                                    value={form.firstName}
+                                    maxlength="40"
+                                    autocomplete="given-name"
+                                    onchange={handleInput}
+                                    required>
+                                </lightning-input>
+
+                                <lightning-input
+                                    label="Last Name"
+                                    data-field="lastName"
+                                    value={form.lastName}
+                                    maxlength="80"
+                                    autocomplete="family-name"
+                                    onchange={handleInput}
+                                    required>
+                                </lightning-input>
+
+                                <lightning-input
+                                    type="email"
+                                    label="Email Address"
+                                    data-field="email"
+                                    value={form.email}
+                                    maxlength="80"
+                                    autocomplete="email"
+                                    placeholder="you@example.com"
+                                    onchange={handleInput}
+                                    required>
+                                </lightning-input>
+
+                                <lightning-input
+                                    type="tel"
+                                    label="Phone Number (optional)"
+                                    data-field="phone"
+                                    value={form.phone}
+                                    maxlength="40"
+                                    autocomplete="tel"
+                                    placeholder="+91 98765 43210"
+                                    onchange={handleInput}>
+                                </lightning-input>
                             </div>
-                        </template>
 
-                        <h2>Your Details</h2>
-                        <p class="subtitle">
-                            Fields marked <span class="req-star">*</span> are required.
-                            We'll send your confirmation or payment link to this email.
-                        </p>
-
-                        <div class="form-grid">
-
-                            <lightning-input
-                                label="First Name"
-                                data-field="firstName"
-                                value={form.firstName}
-                                maxlength="40"
-                                autocomplete="given-name"
-                                onchange={handleInput}
-                                required>
-                            </lightning-input>
-
-                            <lightning-input
-                                label="Last Name"
-                                data-field="lastName"
-                                value={form.lastName}
-                                maxlength="80"
-                                autocomplete="family-name"
-                                onchange={handleInput}
-                                required>
-                            </lightning-input>
-
-                            <lightning-input
-                                type="email"
-                                label="Email Address"
-                                data-field="email"
-                                value={form.email}
-                                maxlength="80"
-                                autocomplete="email"
-                                placeholder="you@example.com"
-                                onchange={handleInput}
-                                required>
-                            </lightning-input>
-
-                            <lightning-input
-                                type="tel"
-                                label="Phone Number (optional)"
-                                data-field="phone"
-                                value={form.phone}
-                                maxlength="40"
-                                autocomplete="tel"
-                                placeholder="+91 98765 43210"
-                                onchange={handleInput}>
-                            </lightning-input>
-
+                            <div class="cm-actions-bar">
+                                <button type="button" class="cm-btn cm-btn-secondary" onclick={handleBack} disabled={disableBack}>
+                                    &larr; Back
+                                </button>
+                                <button type="button" class="cm-btn cm-btn-primary" onclick={handleNext} disabled={isCheckingDuplicate}>
+                                    Next: Review &amp; Submit &rarr;
+                                </button>
+                            </div>
                         </div>
-
                     </template>
 
-                    <!-- ─── STEP 3: PROFESSIONAL & CONFIRM ─── -->
+                    <!-- ─── STEP 3: REVIEW & SUBMIT (Grouped cleanly inside one surface card) ─── -->
                     <template lwc:if={isStepThree}>
+                        <div class="cm-surface-card">
+                            <h2>Review &amp; Submit</h2>
+                            <p class="subtitle">
+                                Provide your background details and confirm your registration selection.
+                            </p>
 
-                        <h2>Background &amp; Confirm</h2>
-                        <p class="subtitle">
-                            Complete your profile and confirm your CloudMeet registration below.
-                        </p>
-
-                        <!-- Order / Registration Summary Card -->
-                        <template lwc:if={selectedEventSummary}>
-                            <div class="summary-card">
-                                <div class="summary-main">
-                                    <span class="summary-eyebrow">REGISTRATION SUMMARY</span>
-                                    <h3>{selectedEventSummary.name}</h3>
-                                    <p class="summary-meta">
-                                        <lightning-formatted-date-time
-                                            value={selectedEventSummary.startDate}
-                                            year="numeric"
-                                            month="short"
-                                            day="2-digit"
-                                            hour="2-digit"
-                                            minute="2-digit"
-                                            time-zone="Asia/Kolkata">
-                                        </lightning-formatted-date-time>
-                                        &nbsp;IST &bull; {form.firstName} {form.lastName} ({form.email})
-                                    </p>
+                            <template lwc:if={selectedEventSummary}>
+                                <div class="summary-card">
+                                    <div class="summary-main">
+                                        <span class="summary-eyebrow">SELECTED EVENT</span>
+                                        <h3>{selectedEventSummary.name}</h3>
+                                        <p class="summary-meta">
+                                            <lightning-formatted-date-time
+                                                value={selectedEventSummary.startDate}
+                                                year="numeric"
+                                                month="short"
+                                                day="2-digit"
+                                                hour="2-digit"
+                                                minute="2-digit"
+                                                time-zone="Asia/Kolkata">
+                                            </lightning-formatted-date-time>
+                                            &nbsp;IST &bull; {form.firstName} {form.lastName} ({form.email})
+                                        </p>
+                                    </div>
+                                    <div class="summary-price">
+                                        <span class="summary-amount">{selectedEventSummary.priceLabel}</span>
+                                        <span class="summary-mode">{selectedEventSummary.modeLabel}</span>
+                                    </div>
                                 </div>
-                                <div class="summary-price">
-                                    <span class="summary-amount">{selectedEventSummary.priceLabel}</span>
-                                    <span class="summary-mode">{selectedEventSummary.modeLabel}</span>
+                            </template>
+
+                            <template lwc:if={isVIPRequest}>
+                                <div class="notice vip-notice">
+                                    Regular seats are filled. Your <strong>VIP Request</strong> requires organiser approval before your seat is confirmed<template lwc:if={selectedEventSummary.isPaid}> and before a payment link is issued</template>.
                                 </div>
+                            </template>
+
+                            <template lwc:if={isWaitlistRequest}>
+                                <div class="notice waitlist-notice">
+                                    This event is currently full. Submitting adds your contact details to our future events list.
+                                </div>
+                            </template>
+
+                            <div class="form-grid">
+                                <lightning-combobox
+                                    label="Job Title / Role"
+                                    data-field="jobTitle"
+                                    value={form.jobTitle}
+                                    options={jobTitleOptions}
+                                    placeholder="Select your role…"
+                                    onchange={handleInput}
+                                    required>
+                                </lightning-combobox>
+
+                                <lightning-combobox
+                                    label="Highest Qualification"
+                                    data-field="qualification"
+                                    value={form.qualification}
+                                    options={qualificationOptions}
+                                    placeholder="Select qualification…"
+                                    onchange={handleInput}
+                                    required>
+                                </lightning-combobox>
+
+                                <lightning-input
+                                    label="Company / College (optional)"
+                                    data-field="company"
+                                    value={form.company}
+                                    maxlength="255"
+                                    placeholder="e.g. Acme Corp, GTU"
+                                    onchange={handleInput}>
+                                </lightning-input>
+
+                                <lightning-combobox
+                                    label="Years of Experience"
+                                    data-field="yearsOfExperience"
+                                    value={form.yearsOfExperience}
+                                    options={experienceOptions}
+                                    placeholder="Select range…"
+                                    onchange={handleInput}
+                                    required>
+                                </lightning-combobox>
                             </div>
-                        </template>
 
-                        <!-- VIP notice -->
-                        <template lwc:if={isVIPRequest}>
-                            <div class="notice vip-notice">
-                                &#9733;&nbsp;Regular seats are fully booked.
-                                Your <strong>VIP Request</strong> will be reviewed by the organiser;
-                                once approved, you will receive an email<template lwc:if={selectedEventSummary.isPaid}> with your payment link</template>.
+                            <div class="cm-actions-bar">
+                                <button type="button" class="cm-btn cm-btn-secondary" onclick={handleBack} disabled={disableBack}>
+                                    &larr; Back
+                                </button>
+                                <button type="button" class="cm-btn cm-btn-primary" onclick={handleSubmit} disabled={isSubmitting}>
+                                    {submitLabel}
+                                </button>
                             </div>
-                        </template>
-
-                        <!-- Waitlist notice -->
-                        <template lwc:if={isWaitlistRequest}>
-                            <div class="notice waitlist-notice">
-                                &#128276;&nbsp;This event is currently full. Submit your details to
-                                <strong>join our future events list</strong> so we can reach out when seats or new events open.
-                            </div>
-                        </template>
-
-                        <div class="form-grid">
-
-                            <lightning-combobox
-                                label="Job Title / Role"
-                                data-field="jobTitle"
-                                value={form.jobTitle}
-                                options={jobTitleOptions}
-                                placeholder="Select your role…"
-                                onchange={handleInput}
-                                required>
-                            </lightning-combobox>
-
-                            <lightning-combobox
-                                label="Highest Qualification"
-                                data-field="qualification"
-                                value={form.qualification}
-                                options={qualificationOptions}
-                                placeholder="Select qualification…"
-                                onchange={handleInput}
-                                required>
-                            </lightning-combobox>
-
-                            <lightning-input
-                                label="Company / College (optional)"
-                                data-field="company"
-                                value={form.company}
-                                maxlength="255"
-                                placeholder="e.g. Acme Corp, GTU"
-                                onchange={handleInput}>
-                            </lightning-input>
-
-                            <lightning-combobox
-                                label="Years of Experience"
-                                data-field="yearsOfExperience"
-                                value={form.yearsOfExperience}
-                                options={experienceOptions}
-                                placeholder="Select range…"
-                                onchange={handleInput}
-                                required>
-                            </lightning-combobox>
-
                         </div>
-
                     </template>
 
-                    <!-- ─── SUCCESS ─── -->
+                    <!-- ─── RESULT / CONFIRMATION ─── -->
                     <template lwc:if={isComplete}>
-                        <div class="success-screen">
+                        <div class="cm-surface-card success-screen">
                             <div class={successBadgeIconClass}>
                                 <lightning-icon
                                     icon-name={resultIcon}
-                                    alternative-text="Registration result"
+                                    alternative-text="Registration status"
                                     size="medium">
                                 </lightning-icon>
                             </div>
@@ -509,7 +507,7 @@
                                         </div>
                                     </template>
                                     <p class="qr-note">
-                                        Your CloudMeet QR Entry Pass has been sent to your email.
+                                        Your entry details and QR pass have been sent to your email.
                                     </p>
                                 </div>
                             </template>
@@ -518,54 +516,42 @@
                                 <button type="button" class="cm-btn cm-btn-primary" onclick={resetForm}>
                                     Register for Another Event
                                 </button>
-                                <button type="button" class="cm-btn cm-btn-secondary" onclick={openTrackMode}>
+                                <button type="button" class="cm-btn cm-btn-secondary" onclick={handleOpenTrackClick}>
                                     Track Registration
                                 </button>
                             </div>
                         </div>
                     </template>
-
-                </main>
-
-                <!-- Navigation -->
-                <template lwc:if={showForm}>
-                    <footer class="wizard-footer">
-
-                        <button
-                            type="button"
-                            class="cm-btn cm-btn-secondary"
-                            onclick={handleBack}
-                            disabled={disableBack}>
-                            Back
-                        </button>
-
-                        <template lwc:if={isStepThree}>
-                            <button
-                                type="button"
-                                class="cm-btn cm-btn-primary"
-                                onclick={handleSubmit}
-                                disabled={isSubmitting}>
-                                {submitLabel}
-                            </button>
-                        </template>
-
-                        <template lwc:else>
-                            <button
-                                type="button"
-                                class="cm-btn cm-btn-primary"
-                                onclick={handleNext}
-                                disabled={isCheckingDuplicate}>
-                                Next &rarr;
-                            </button>
-                        </template>
-
-                    </footer>
-                </template>
+                </div>
 
             </section>
         </template>
 
-        <!-- Security Verification Modal (full-height canvas so Google reCAPTCHA challenge never squishes) -->
+        <!-- ─── SEPARATE LIGHTWEIGHT "HOW IT WORKS" SECTION ─── -->
+        <template lwc:if={showHero}>
+            <section class="cm-how-section" aria-label="How registration works">
+                <h2 class="cm-how-heading">How CloudMeet works</h2>
+                <div class="cm-how-grid">
+                    <div class="cm-how-col">
+                        <span class="cm-how-num">01</span>
+                        <h3>Discover</h3>
+                        <p>Browse upcoming events with live seat availability and transparent pricing.</p>
+                    </div>
+                    <div class="cm-how-col">
+                        <span class="cm-how-num">02</span>
+                        <h3>Register</h3>
+                        <p>Submit a standard registration, complete checkout for paid tickets, or request VIP access.</p>
+                    </div>
+                    <div class="cm-how-col">
+                        <span class="cm-how-num">03</span>
+                        <h3>Connect</h3>
+                        <p>Receive confirmation and entry details once your payment or organiser review is complete.</p>
+                    </div>
+                </div>
+            </section>
+        </template>
+
+        <!-- Security Verification Modal -->
         <template lwc:if={showCaptchaModal}>
             <section
                 role="dialog"
@@ -589,7 +575,7 @@
                     </header>
                     <div class="captcha-modal-body">
                         <p class="captcha-hint">
-                            Complete the verification below &mdash; your registration will submit automatically once verified.
+                            Complete the verification below to submit your registration.
                         </p>
                         <iframe
                             class="recaptcha-frame"
