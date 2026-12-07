@@ -23,38 +23,36 @@
 }
 
 .cm-brand {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     text-decoration: none;
-    color: var(--cm-fg, #333333);
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
-.cm-logo {
-    height: 36px;
-    width: auto;
+.cm-logo-svg {
+    width: 36px;
+    height: 30px;
+    color: var(--cm-primary, #4671b7);
     display: block;
     flex-shrink: 0;
 }
 
-.cm-brand-text {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.15;
-}
-
 .cm-wordmark {
     font-family: var(--cm-font-heading, 'Manrope', sans-serif);
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 800;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.03em;
+    line-height: 1;
+}
+
+.cm-word-cloud {
     color: var(--cm-fg, #333333);
 }
 
-.cm-tagline {
-    font-size: 11px;
-    color: var(--cm-muted-fg, #6b7280);
-    font-weight: 500;
+.cm-word-meet {
+    color: var(--cm-primary, #4671b7);
 }
 
 .cm-nav {
@@ -84,7 +82,8 @@
 .cm-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    flex-shrink: 0;
 }
 
 .cm-theme-switch {
@@ -131,8 +130,8 @@
     border: 1px solid var(--cm-border, #e5e7eb);
     background: var(--cm-card, #ffffff);
     color: var(--cm-fg, #333333);
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     border-radius: 8px;
     align-items: center;
     justify-content: center;
@@ -166,9 +165,16 @@
 @media (max-width: 768px) {
     .cm-header-inner {
         height: 64px;
-        padding: 0 16px;
+        padding: 0 14px;
+        gap: 8px;
     }
-    .cm-tagline,
+    .cm-logo-svg {
+        width: 30px;
+        height: 25px;
+    }
+    .cm-wordmark {
+        font-size: 20px;
+    }
     .cm-nav {
         display: none;
     }
@@ -177,5 +183,29 @@
     }
     .cm-mobile-nav {
         display: flex;
+    }
+}
+
+@media (max-width: 420px) {
+    .cm-header-inner {
+        padding: 0 12px;
+    }
+    .cm-brand {
+        gap: 7px;
+    }
+    .cm-logo-svg {
+        width: 26px;
+        height: 22px;
+    }
+    .cm-wordmark {
+        font-size: 18px;
+    }
+    .cm-theme-btn {
+        width: 28px;
+        height: 28px;
+    }
+    .cm-menu-btn {
+        width: 36px;
+        height: 36px;
     }
 }

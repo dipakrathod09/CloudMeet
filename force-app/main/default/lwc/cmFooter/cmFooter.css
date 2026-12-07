@@ -23,24 +23,33 @@
 }
 
 .cm-footer-logo-row {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin-bottom: 8px;
 }
 
-.cm-footer-logo {
-    height: 30px;
-    width: auto;
+.cm-footer-logo-svg {
+    width: 30px;
+    height: 25px;
+    color: var(--cm-primary, #4671b7);
     display: block;
 }
 
-.cm-footer-name {
+.cm-footer-wordmark {
     font-family: var(--cm-font-heading, 'Manrope', sans-serif);
-    font-size: 18px;
+    font-size: 20px;
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
+    line-height: 1;
+}
+
+.cm-word-cloud {
     color: var(--cm-fg, #333333);
+}
+
+.cm-word-meet {
+    color: var(--cm-primary, #4671b7);
 }
 
 .cm-footer-tagline {

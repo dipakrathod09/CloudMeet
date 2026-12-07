@@ -1,9 +1,21 @@
 <template>
     <header class="cm-header">
         <div class="cm-header-inner">
-            <!-- Brand -->
+            <!-- Crisp Vector Brand -->
             <a href="#events-top" class="cm-brand" onclick={handleBrandClick} aria-label="CloudMeet Home">
-                <img src={logoUrl} alt="CloudMeet" class="cm-logo" />
+                <svg class="cm-logo-svg" viewBox="0 0 48 40" fill="none" aria-hidden="true">
+                    <path d="M13.5 31H10.5C5.6 31 2.5 27.4 2.5 23C2.5 19 5.3 15.7 9.4 15C10.7 8.4 16.5 4 23.5 4C30.8 4 36.8 9 37.9 16C42.3 16.6 45.5 20.1 45.5 24.3C45.5 28.3 42.3 31 37.5 31H34.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                    <path d="M20 14.2V17.4M28 14.2V17.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"></path>
+                    <rect x="16" y="17.2" width="16" height="16.8" rx="3" stroke="currentColor" stroke-width="2.6"></rect>
+                    <path d="M16 21.8H32" stroke="currentColor" stroke-width="2.6"></path>
+                    <circle cx="19.8" cy="25.6" r="1.25" fill="currentColor"></circle>
+                    <circle cx="24" cy="25.6" r="1.25" fill="currentColor"></circle>
+                    <circle cx="28.2" cy="25.6" r="1.25" fill="currentColor"></circle>
+                    <circle cx="19.8" cy="29.8" r="1.25" fill="currentColor"></circle>
+                    <circle cx="24" cy="29.8" r="1.25" fill="currentColor"></circle>
+                    <circle cx="28.2" cy="29.8" r="1.25" fill="currentColor"></circle>
+                </svg>
+                <span class="cm-wordmark"><span class="cm-word-cloud">Cloud</span><span class="cm-word-meet">Meet</span></span>
             </a>
 
             <!-- Desktop Navigation -->
@@ -68,7 +80,7 @@
                     onclick={toggleMobileMenu}
                     aria-label="Toggle navigation menu"
                     aria-expanded={mobileMenuOpen}>
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <template lwc:if={mobileMenuOpen}>
                             <path d="M18 6 6 18M6 6l12 12"></path>
                         </template>

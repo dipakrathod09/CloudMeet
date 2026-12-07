@@ -1,5 +1,5 @@
 <p align="left">
-  <img src="force-app/main/default/staticresources/cloudmeetBrand/images/logo-light.png" alt="CloudMeet" height="44" />
+  <img src="force-app/main/default/staticresources/cloudmeetBrand/images/logo-light.svg" alt="CloudMeet" height="44" />
 </p>
 
 # CloudMeet — Event Management & Registration (Salesforce DX)

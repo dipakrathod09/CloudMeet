@@ -1,5 +1,4 @@
 import { LightningElement } from 'lwc';
-import cloudmeetBrand from '@salesforce/resourceUrl/cloudmeetBrand';
 
 const STORAGE_KEY = 'cloudmeet-theme';
 
@@ -59,12 +58,6 @@ export default class CmHeader extends LightningElement {
                 detail: { theme: resolved, preference: validPref }
             })
         );
-    }
-
-    get logoUrl() {
-        return this.resolvedTheme === 'dark'
-            ? `${cloudmeetBrand}/images/logo-dark.png`
-            : `${cloudmeetBrand}/images/logo-light.png`;
     }
 
     get isLight()  { return this.themePref === 'light'; }
