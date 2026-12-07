@@ -6,7 +6,6 @@
     background: var(--cm-surface, #ffffff);
     border-top: 1px solid var(--cm-border, #e5e7eb);
     color: var(--cm-fg, #333333);
-    margin-top: 48px;
 }
 
 .cm-footer-inner {

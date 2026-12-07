@@ -205,15 +205,23 @@ html[data-cm-theme='dark'] {
 }
 
 html,
-body {
+body,
+community_byo-scoped-header-and-footer {
     min-height: 100%;
     margin: 0;
-    background-color: var(--cm-bg);
+    background-color: var(--cm-bg) !important;
     color: var(--cm-fg);
     font-family: var(--cm-font-body);
     font-size: 16px;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+    --dxp-g-root: var(--cm-bg);
+    --dxp-g-root-contrast: var(--cm-fg);
+}
+
+community_byo-scoped-header-and-footer > header,
+community_byo-scoped-header-and-footer > footer {
+    background-color: var(--cm-surface) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
