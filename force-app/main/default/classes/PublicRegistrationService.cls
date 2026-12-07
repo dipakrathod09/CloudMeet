@@ -1,1405 +1,1745 @@
 public without sharing class PublicRegistrationService {
+  private static final String CONFIRMED_STAGE = 'Confirmed';
+  private static final String PENDING_STAGE = 'Pending Approval';
+  private static final String APPROVED_STAGE = 'Approved';
+  @TestVisible
+  private static final String WAITLIST_LEAD_SOURCE = 'Event Waitlist';
+  @TestVisible
+  private static final String VIP_REJECTED_LEAD_SOURCE = 'VIP Rejected';
+  @TestVisible
+  private static final String OUTREACH_CAMPAIGN_NAME = 'Future Event Outreach';
+  private static final String OPEN_LEAD_STATUS = 'Open - Not Contacted';
+  private static final String CONTACTED_LEAD_STATUS = 'Working - Contacted';
+  private static final Integer DEFAULT_DISCOVERY_WINDOW_MONTHS = 4;
+  @TestVisible
+  private static Integer discoveryWindowMonthsOverride;
+  private static final Set<String> ACTIVE_BOOKING_STAGES = new Set<String>{
+    CONFIRMED_STAGE,
+    PENDING_STAGE,
+    APPROVED_STAGE
+  };
 
-    private static final String CONFIRMED_STAGE = 'Confirmed';
-    private static final String PENDING_STAGE = 'Pending Approval';
-    private static final String APPROVED_STAGE = 'Approved';
-    @TestVisible
-    private static final String WAITLIST_LEAD_SOURCE = 'Event Waitlist';
-    @TestVisible
-    private static final String VIP_REJECTED_LEAD_SOURCE = 'VIP Rejected';
-    @TestVisible
-    private static final String OUTREACH_CAMPAIGN_NAME = 'Future Event Outreach';
-    private static final String OPEN_LEAD_STATUS = 'Open - Not Contacted';
-    private static final Set<String> ACTIVE_BOOKING_STAGES = new Set<String>{
-        CONFIRMED_STAGE,
-        PENDING_STAGE,
-        APPROVED_STAGE
-    };
+  public class DuplicateWarningInfo {
+    public Boolean isDuplicate = false;
+    public String warningText;
+  }
 
-    public class DuplicateWarningInfo {
-        public Boolean isDuplicate = false;
-        public String warningText;
+  private static Database.DmlOptions allowDuplicateDmlOptions() {
+    Database.DmlOptions dmlOpts = new Database.DmlOptions();
+    dmlOpts.DuplicateRuleHeader.allowSave = true;
+    dmlOpts.optAllOrNone = true;
+    return dmlOpts;
+  }
+
+  public static DuplicateWarningInfo buildDuplicateWarning(String email) {
+    if (String.isBlank(email)) {
+      return new DuplicateWarningInfo();
+    }
+    String normalizedEmail = email.trim().toLowerCase();
+    Map<String, DuplicateWarningInfo> warningsByEmail = buildDuplicateWarnings(
+      new Set<String>{ normalizedEmail }
+    );
+    return warningsByEmail.containsKey(normalizedEmail)
+      ? warningsByEmail.get(normalizedEmail)
+      : new DuplicateWarningInfo();
+  }
+
+  private static Map<String, DuplicateWarningInfo> buildDuplicateWarnings(
+    Set<String> emails
+  ) {
+    Map<String, DuplicateWarningInfo> result = new Map<String, DuplicateWarningInfo>();
+    if (emails == null || emails.isEmpty()) {
+      return result;
     }
 
-    private static Database.DmlOptions allowDuplicateDmlOptions() {
-        Database.DmlOptions dmlOpts = new Database.DmlOptions();
-        dmlOpts.DuplicateRuleHeader.allowSave = true;
-        dmlOpts.optAllOrNone = true;
-        return dmlOpts;
-    }
-
-    public static DuplicateWarningInfo buildDuplicateWarning(String email) {
-        if (String.isBlank(email)) {
-            return new DuplicateWarningInfo();
-        }
-        String normalizedEmail = email.trim().toLowerCase();
-        Map<String, DuplicateWarningInfo> warningsByEmail = buildDuplicateWarnings(
-            new Set<String>{ normalizedEmail }
+    Map<String, Integer> contactCounts = new Map<String, Integer>();
+    for (Contact c : [
+      SELECT Email
+      FROM Contact
+      WHERE Email IN :emails
+      WITH SYSTEM_MODE
+    ]) {
+      if (String.isNotBlank(c.Email)) {
+        String key = c.Email.trim().toLowerCase();
+        contactCounts.put(
+          key,
+          (contactCounts.containsKey(key) ? contactCounts.get(key) : 0) + 1
         );
-        return warningsByEmail.containsKey(normalizedEmail)
-            ? warningsByEmail.get(normalizedEmail)
-            : new DuplicateWarningInfo();
+      }
     }
 
-    private static Map<String, DuplicateWarningInfo> buildDuplicateWarnings(Set<String> emails) {
-        Map<String, DuplicateWarningInfo> result = new Map<String, DuplicateWarningInfo>();
-        if (emails == null || emails.isEmpty()) {
-            return result;
-        }
-
-        Map<String, Integer> contactCounts = new Map<String, Integer>();
-        for (Contact c : [
-            SELECT Email
-            FROM Contact
-            WHERE Email IN :emails
-            WITH SYSTEM_MODE
-        ]) {
-            if (String.isNotBlank(c.Email)) {
-                String key = c.Email.trim().toLowerCase();
-                contactCounts.put(key, (contactCounts.containsKey(key) ? contactCounts.get(key) : 0) + 1);
-            }
-        }
-
-        Map<String, Integer> leadCounts = new Map<String, Integer>();
-        for (Lead l : [
-            SELECT Email
-            FROM Lead
-            WHERE Email IN :emails
-              AND IsConverted = FALSE
-            WITH SYSTEM_MODE
-        ]) {
-            if (String.isNotBlank(l.Email)) {
-                String key = l.Email.trim().toLowerCase();
-                leadCounts.put(key, (leadCounts.containsKey(key) ? leadCounts.get(key) : 0) + 1);
-            }
-        }
-
-        for (String emailKey : emails) {
-            Integer cCount = contactCounts.containsKey(emailKey) ? contactCounts.get(emailKey) : 0;
-            Integer lCount = leadCounts.containsKey(emailKey) ? leadCounts.get(emailKey) : 0;
-            DuplicateWarningInfo info = new DuplicateWarningInfo();
-            if (cCount > 0 || lCount > 0) {
-                info.isDuplicate = true;
-                info.warningText = (
-                    'Matching email exists in CRM (' + cCount + ' Contact(s), ' +
-                    lCount + ' open Lead(s)). Review & merge if needed.'
-                ).left(255);
-            }
-            result.put(emailKey, info);
-        }
-        return result;
-    }
-
-
-    // ==========================================
-    // 0. RECORD TYPE & PRICEBOOK HELPERS
-    // ==========================================
-
-    public static Id getEventProductRecordTypeId() {
-        Map<String, Schema.RecordTypeInfo> infos =
-            Schema.SObjectType.Product2.getRecordTypeInfosByDeveloperName();
-        return infos.containsKey('Event') ? infos.get('Event').getRecordTypeId() : null;
-    }
-
-    public static Id getEventRegistrationRecordTypeId() {
-        Map<String, Schema.RecordTypeInfo> infos =
-            Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName();
-        return infos.containsKey('Event_Registration')
-            ? infos.get('Event_Registration').getRecordTypeId()
-            : null;
-    }
-
-    public static PricebookEntry ensureStandardPricebookEntry(Id productId) {
-        Id stdPbId = getStandardPricebookIdSafe();
-        if (stdPbId == null) {
-            return null;
-        }
-
-        List<PricebookEntry> entries = [
-            SELECT Id, Pricebook2Id, UnitPrice
-            FROM PricebookEntry
-            WHERE Product2Id = :productId
-              AND Pricebook2Id = :stdPbId
-              AND IsActive = TRUE
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        if (!entries.isEmpty()) {
-            return entries[0];
-        }
-
-        PricebookEntry pbe = new PricebookEntry(
-            Pricebook2Id = stdPbId,
-            Product2Id = productId,
-            UnitPrice = 0,
-            IsActive = true
+    Map<String, Integer> leadCounts = new Map<String, Integer>();
+    for (Lead l : [
+      SELECT Email
+      FROM Lead
+      WHERE Email IN :emails AND IsConverted = FALSE
+      WITH SYSTEM_MODE
+    ]) {
+      if (String.isNotBlank(l.Email)) {
+        String key = l.Email.trim().toLowerCase();
+        leadCounts.put(
+          key,
+          (leadCounts.containsKey(key) ? leadCounts.get(key) : 0) + 1
         );
-        insert as system pbe;
-        return pbe;
+      }
     }
 
-    private static Id getStandardPricebookIdSafe() {
-        if (Test.isRunningTest()) {
-            return Test.getStandardPricebookId();
-        }
-        List<Pricebook2> stdPbs = [
-            SELECT Id, IsActive
-            FROM Pricebook2
-            WHERE IsStandard = TRUE
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        if (stdPbs.isEmpty()) {
-            return null;
-        }
-        if (!stdPbs[0].IsActive) {
-            stdPbs[0].IsActive = true;
-            update as system stdPbs[0];
-        }
-        return stdPbs[0].Id;
+    for (String emailKey : emails) {
+      Integer cCount = contactCounts.containsKey(emailKey)
+        ? contactCounts.get(emailKey)
+        : 0;
+      Integer lCount = leadCounts.containsKey(emailKey)
+        ? leadCounts.get(emailKey)
+        : 0;
+      DuplicateWarningInfo info = new DuplicateWarningInfo();
+      if (cCount > 0 || lCount > 0) {
+        info.isDuplicate = true;
+        info.warningText = ('Matching email exists in CRM (' +
+          cCount +
+          ' Contact(s), ' +
+          lCount +
+          ' open Lead(s)). Review & merge if needed.')
+          .left(255);
+      }
+      result.put(emailKey, info);
+    }
+    return result;
+  }
+
+  // ==========================================
+  // 0. RECORD TYPE & PRICEBOOK HELPERS
+  // ==========================================
+
+  public static Id getEventProductRecordTypeId() {
+    Map<String, Schema.RecordTypeInfo> infos = Schema.SObjectType.Product2.getRecordTypeInfosByDeveloperName();
+    return infos.containsKey('Event')
+      ? infos.get('Event').getRecordTypeId()
+      : null;
+  }
+
+  public static Id getEventRegistrationRecordTypeId() {
+    Map<String, Schema.RecordTypeInfo> infos = Schema.SObjectType.Opportunity.getRecordTypeInfosByDeveloperName();
+    return infos.containsKey('Event_Registration')
+      ? infos.get('Event_Registration').getRecordTypeId()
+      : null;
+  }
+
+  public static PricebookEntry ensureStandardPricebookEntry(Id productId) {
+    Id stdPbId = getStandardPricebookIdSafe();
+    if (stdPbId == null) {
+      return null;
     }
 
-
-    // ==========================================
-    // 1. FETCH UPCOMING EVENTS (PUBLIC)
-    // ==========================================
-
-    @AuraEnabled(cacheable=true)
-    public static List<Product2> getOpenEvents() {
-        Datetime startTime = System.now();
-        Datetime endTime = startTime.addMonths(4);
-        Id eventRtId = getEventProductRecordTypeId();
-
-        return [
-            SELECT Id,
-                   Name,
-                   Family,
-                   Description,
-                   Start_DateTime__c,
-                   Max_Seats__c,
-                   Remaining_Seats__c,
-                   Allow_Special_Requests__c,
-                   Ticket_Price__c
-            FROM Product2
-            WHERE RecordTypeId = :eventRtId
-              AND Published__c = TRUE
-              AND Start_DateTime__c >= :startTime
-              AND Start_DateTime__c <= :endTime
-            WITH SYSTEM_MODE
-            ORDER BY Start_DateTime__c ASC
-            LIMIT 200
-        ];
+    List<PricebookEntry> entries = [
+      SELECT Id, Pricebook2Id, UnitPrice
+      FROM PricebookEntry
+      WHERE
+        Product2Id = :productId
+        AND Pricebook2Id = :stdPbId
+        AND IsActive = TRUE
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (!entries.isEmpty()) {
+      return entries[0];
     }
 
+    PricebookEntry pbe = new PricebookEntry(
+      Pricebook2Id = stdPbId,
+      Product2Id = productId,
+      UnitPrice = 0,
+      IsActive = true
+    );
+    insert as system pbe;
+    return pbe;
+  }
 
-    // ==========================================
-    // 2. CHECK EXISTING REGISTRATIONS BY EMAIL
-    // ==========================================
-
-    @AuraEnabled
-    public static List<Id> getRegisteredEventIds(String email) {
-        if (String.isBlank(email)) {
-            return new List<Id>();
-        }
-
-        String normalizedEmail = email.trim().toLowerCase();
-
-        List<Opportunity> bookedOpps = [
-            SELECT Event_Product__c
-            FROM Opportunity
-            WHERE Attendee__r.Email = :normalizedEmail
-              AND Event_Product__c != NULL
-              AND StageName IN :ACTIVE_BOOKING_STAGES
-            WITH SYSTEM_MODE
-        ];
-
-        List<Id> productIds = new List<Id>();
-        for (Opportunity opp : bookedOpps) {
-            productIds.add(opp.Event_Product__c);
-        }
-        return productIds;
+  private static Id getStandardPricebookIdSafe() {
+    if (Test.isRunningTest()) {
+      return Test.getStandardPricebookId();
     }
-
-    public static Map<String, Object> getPaymentStatus(String paymentLinkId) {
-        if (String.isBlank(paymentLinkId)) {
-            throw new AuraHandledException('Payment link ID is required.');
-        }
-
-        List<Payment__c> payments = [
-            SELECT Id,
-                   Status__c,
-                   Opportunity__c,
-                   Opportunity__r.Booking_Reference__c,
-                   Opportunity__r.Event_Product__r.Name,
-                   Opportunity__r.Event_Product__r.Start_DateTime__c,
-                   Payment_URL__c
-            FROM Payment__c
-            WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-
-        Map<String, Object> result = new Map<String, Object>();
-
-        if (payments.isEmpty()) {
-            result.put('status', 'NOT_FOUND');
-            result.put('message', 'Payment record not found');
-            return result;
-        }
-
-        Payment__c payment = payments[0];
-
-        if (payment.Status__c == 'Paid' && payment.Opportunity__c != null) {
-            result.put('status', 'CONFIRMED');
-            result.put('message', 'Payment successful - Registration confirmed');
-            result.put('bookingReference', payment.Opportunity__r?.Booking_Reference__c);
-            result.put('eventName', payment.Opportunity__r?.Event_Product__r?.Name);
-            if (payment.Opportunity__r?.Event_Product__r?.Start_DateTime__c != null) {
-                result.put(
-                    'eventDate',
-                    payment.Opportunity__r.Event_Product__r.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
-                );
-            }
-        } else if (payment.Status__c == 'Refunded' || payment.Status__c == 'Refund Required') {
-            result.put('status', 'REFUNDED');
-            result.put('message', 'Event sold out - Refund initiated');
-        } else if (payment.Status__c == 'Expired') {
-            result.put('status', 'EXPIRED');
-            result.put('message', 'Payment link has expired');
-        } else if (payment.Status__c == 'Failed') {
-            result.put('status', 'FAILED');
-            result.put('message', 'Payment failed - Please try again');
-        } else {
-            result.put('status', 'PENDING');
-            result.put('message', 'Payment is being processed');
-            result.put('paymentUrl', payment.Payment_URL__c);
-        }
-
-        return result;
+    List<Pricebook2> stdPbs = [
+      SELECT Id, IsActive
+      FROM Pricebook2
+      WHERE IsStandard = TRUE
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (stdPbs.isEmpty()) {
+      return null;
     }
-
-
-    // ==========================================
-    // 2B. GET PAYMENT LINK BY EMAIL AND EVENT
-    // ==========================================
-
-    @AuraEnabled
-    public static Map<String, Object> getPendingPaymentByEmail(String email, String eventId) {
-        if (String.isBlank(email) || String.isBlank(eventId)) {
-            return new Map<String, Object>{ 'status' => 'NOT_FOUND' };
-        }
-
-        String normalizedEmail = email.trim().toLowerCase();
-
-        try {
-            List<Payment__c> payments = [
-                SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Status__c
-                FROM Payment__c
-                WHERE Event_Product__c = :eventId
-                  AND Lead__r.Email = :normalizedEmail
-                  AND Status__c = 'Pending'
-                  AND Expires_At__c > :System.now()
-                WITH SYSTEM_MODE
-                ORDER BY CreatedDate DESC
-                LIMIT 1
-            ];
-
-            if (!payments.isEmpty() && String.isNotBlank(payments[0].Payment_URL__c)) {
-                return new Map<String, Object>{
-                    'status' => 'PAYMENT_REQUIRED',
-                    'paymentUrl' => payments[0].Payment_URL__c,
-                    'paymentLinkId' => payments[0].Razorpay_Payment_Link_Id__c
-                };
-            }
-
-            return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
-
-        } catch (Exception ex) {
-            System.debug(LoggingLevel.ERROR, 'getPendingPaymentByEmail error: ' + ex.getMessage());
-            return new Map<String, Object>{ 'status' => 'ERROR' };
-        }
+    if (!stdPbs[0].IsActive) {
+      stdPbs[0].IsActive = true;
+      update as system stdPbs[0];
     }
+    return stdPbs[0].Id;
+  }
 
+  // ==========================================
+  // 1. FETCH UPCOMING EVENTS (PUBLIC)
+  // ==========================================
 
-    // ==========================================
-    // 3. PROCESS PUBLIC REGISTRATION
-    // ==========================================
-
-    public static String register(Map<String, Object> data) {
-        if (UserInfo.getUserType() != 'Guest') {
-            throw new AuraHandledException('Invalid registration request.');
-        }
-
-        // Verify reCAPTCHA BEFORE setting Savepoint (callouts cannot follow Savepoint)
-        String captchaToken = getText(data, 'captchaToken');
-        if (!RecaptchaService.verifyToken(captchaToken)) {
-            return 'CAPTCHA_FAILED';
-        }
-
-        Savepoint sp = Database.setSavepoint();
-
-        try {
-            String email = getText(data, 'email').toLowerCase();
-            Id productId = Id.valueOf(getText(data, 'eventId'));
-            Id eventRtId = getEventProductRecordTypeId();
-
-            Datetime nowTime = System.now();
-            Datetime endTime = nowTime.addMonths(4);
-
-            if (!Schema.sObjectType.Product2.isAccessible()) {
-                throw new AuraHandledException('This event is not available.');
-            }
-
-            List<Product2> visibleProducts = [
-                SELECT Id
-                FROM Product2
-                WHERE Id = :productId
-                  AND RecordTypeId = :eventRtId
-                  AND Published__c = TRUE
-                  AND Start_DateTime__c >= :nowTime
-                  AND Start_DateTime__c <= :endTime
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-
-            if (visibleProducts.isEmpty()) {
-                throw new AuraHandledException('This event is not available.');
-            }
-
-            List<Product2> products = [
-                SELECT Id,
-                       Name,
-                       CreatedById,
-                       RecordTypeId,
-                       Published__c,
-                       Start_DateTime__c,
-                       Remaining_Seats__c,
-                       Allow_Special_Requests__c,
-                       Ticket_Price__c
-                FROM Product2
-                WHERE Id = :productId
-                WITH SYSTEM_MODE
-                FOR UPDATE
-            ];
-
-            if (products.isEmpty()) {
-                throw new AuraHandledException('This event is not available.');
-            }
-
-            Product2 selectedProduct = products[0];
-
-            if (
-                selectedProduct.RecordTypeId != eventRtId ||
-                !selectedProduct.Published__c ||
-                selectedProduct.Start_DateTime__c == null ||
-                selectedProduct.Start_DateTime__c < nowTime ||
-                selectedProduct.Start_DateTime__c > endTime ||
-                selectedProduct.Remaining_Seats__c == null
-            ) {
-                throw new AuraHandledException('This event is not available.');
-            }
-
-            Id ownerId = resolveInternalOwnerId(selectedProduct.CreatedById);
-            if (ownerId == null) {
-                throw new AuraHandledException('Registration is currently unavailable.');
-            }
-
-            List<Opportunity> existing = [
-                SELECT Id
-                FROM Opportunity
-                WHERE Event_Product__c = :productId
-                  AND Attendee__r.Email = :email
-                  AND StageName IN :ACTIVE_BOOKING_STAGES
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-            if (!existing.isEmpty()) {
-                return 'REQUEST_RECEIVED';
-            }
-
-            // Check for existing pending payment
-            List<Payment__c> pendingPayments = [
-                SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Expires_At__c
-                FROM Payment__c
-                WHERE Event_Product__c = :productId
-                  AND Lead__r.Email = :email
-                  AND Status__c = 'Pending'
-                  AND Expires_At__c > :System.now()
-                WITH SYSTEM_MODE
-                ORDER BY CreatedDate DESC
-                LIMIT 1
-            ];
-
-            if (!pendingPayments.isEmpty()) {
-                Map<String, Object> paymentResponse = new Map<String, Object>{
-                    'status' => 'PAYMENT_REQUIRED',
-                    'paymentUrl' => pendingPayments[0].Payment_URL__c,
-                    'paymentLinkId' => pendingPayments[0].Razorpay_Payment_Link_Id__c
-                };
-                return JSON.serialize(paymentResponse);
-            }
-
-            // Check for an existing unconverted Lead already in a payment
-            // lifecycle stage for this event (prevents duplicate Leads and
-            // re-triggers payment link creation when a link is missing).
-            List<Lead> pendingLifecycleLeads = [
-                SELECT Id, Status
-                FROM Lead
-                WHERE Email = :email
-                  AND Event_Product__c = :productId
-                  AND Status IN ('Pending Payment',
-                                 'Pending VIP Approval',
-                                 'VIP Approved - Awaiting Payment')
-                  AND IsConverted = FALSE
-                WITH SYSTEM_MODE
-                ORDER BY CreatedDate DESC
-                LIMIT 1
-            ];
-
-            if (!pendingLifecycleLeads.isEmpty()) {
-                if (pendingLifecycleLeads[0].Status == 'Pending Payment') {
-                    // Re-request the payment link (covers links lost to failures)
-                    LeadHandler.publishPaymentLinkRequest(
-                        pendingLifecycleLeads[0].Id,
-                        60
-                    );
-                }
-                return 'REQUEST_RECEIVED';
-            }
-
-            // Check if this is a PAID event
-            Boolean isPaidEvent = selectedProduct.Ticket_Price__c != null && 
-                                  selectedProduct.Ticket_Price__c > 0;
-
-            // ===== PAID EVENT LOGIC =====
-            if (isPaidEvent) {
-                DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
-                
-                // Scenario 1: Event is full and NO VIP requests allowed → Waitlist
-                if (selectedProduct.Remaining_Seats__c <= 0 && 
-                    !selectedProduct.Allow_Special_Requests__c) {
-                    return processFullEventWaitlist(
-                        data,
-                        null,
-                        selectedProduct,
-                        ownerId,
-                        true
-                    );
-                }
-                
-                // Scenario 2: Event is full and VIP requests ARE allowed → VIP Approval
-                if (selectedProduct.Remaining_Seats__c <= 0 && 
-                    selectedProduct.Allow_Special_Requests__c) {
-                    
-                    String firstName = getText(data, 'firstName');
-                    String lastName = getText(data, 'lastName');
-                    String company = getText(data, 'company');
-                    String expStr = getText(data, 'yearsOfExperience');
-                    
-                    Lead vipLead = new Lead(
-                        OwnerId = ownerId,
-                        FirstName = firstName,
-                        LastName = lastName,
-                        Email = email,
-                        Phone = getText(data, 'phone'),
-                        Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
-                        Title = getText(data, 'jobTitle'),
-                        Status = 'Pending VIP Approval',
-                        LeadSource = 'Event Registration',
-                        Event_Product__c = productId,
-                        Is_VIP_Request__c = true,
-                        Qualification__c = getText(data, 'qualification'),
-                        Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr),
-                        Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
-                        Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
-                        Description = 'VIP request for event: ' + selectedProduct.Name
-                    );
-                    
-                    Database.insert(vipLead, allowDuplicateDmlOptions(), AccessLevel.SYSTEM_MODE);
-
-                    Approval.ProcessSubmitRequest approvalReq = new Approval.ProcessSubmitRequest();
-                    approvalReq.setObjectId(vipLead.Id);
-                    approvalReq.setSubmitterId(ownerId);
-                    approvalReq.setProcessDefinitionNameOrId('VIP_Lead_Approval');
-                    approvalReq.setSkipEntryCriteria(false);
-                    Approval.ProcessResult approvalRes = Approval.process(approvalReq);
-                    if (!approvalRes.isSuccess()) {
-                        System.debug(
-                            LoggingLevel.ERROR,
-                            'VIP Lead approval submission failed: ' + approvalRes.getErrors()
-                        );
-                    }
-
-                    return 'REQUEST_RECEIVED';
-                }
-                
-                // Scenario 3: Seats available → Create Lead with Pending Payment
-                String firstName = getText(data, 'firstName');
-                String lastName = getText(data, 'lastName');
-                String company = getText(data, 'company');
-                String expStr = getText(data, 'yearsOfExperience');
-                
-                Lead paymentLead = new Lead(
-                    OwnerId = ownerId,
-                    FirstName = firstName,
-                    LastName = lastName,
-                    Email = email,
-                    Phone = getText(data, 'phone'),
-                    Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
-                    Title = getText(data, 'jobTitle'),
-                    Status = 'Pending Payment',
-                    LeadSource = 'Event Registration',
-                    Event_Product__c = productId,
-                    Is_VIP_Request__c = false,
-                    Qualification__c = getText(data, 'qualification'),
-                    Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr),
-                    Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
-                    Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
-                    Description = 'Pending payment for event: ' + selectedProduct.Name
-                );
-                
-                Database.insert(paymentLead, allowDuplicateDmlOptions(), AccessLevel.SYSTEM_MODE);
-                
-                // Return REQUEST_RECEIVED - LWC will poll for payment URL
-                // The LeadTrigger will create the payment link asynchronously
-                return 'REQUEST_RECEIVED';
-            }
-
-            // ===== FREE EVENT LOGIC (Original Flow) =====
-
-            if (
-                selectedProduct.Remaining_Seats__c <= 0 &&
-                !selectedProduct.Allow_Special_Requests__c
-            ) {
-                return processFullEventWaitlist(
-                    data,
-                    null,
-                    selectedProduct,
-                    ownerId,
-                    true
-                );
-            }
-
-            DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
-            Contact attendee = createLeadAndConvert(
-                data,
-                email,
-                selectedProduct.Id,
-                ownerId,
-                dupInfo,
-                true
-            );
-
-            if (attendee == null) {
-                return 'REQUEST_RECEIVED';
-            }
-
-            String bookingStage = selectedProduct.Remaining_Seats__c > 0
-                ? CONFIRMED_STAGE
-                : PENDING_STAGE;
-
-            Opportunity opp = createEventBooking(
-                data,
-                selectedProduct,
-                attendee,
-                ownerId,
-                bookingStage,
-                true,
-                dupInfo
-            );
-
-            if (bookingStage == CONFIRMED_STAGE) {
-                sendConfirmationEmail(
-                    opp.Id,
-                    email,
-                    getText(data, 'firstName'),
-                    selectedProduct
-                );
-            }
-
-            return 'REQUEST_RECEIVED';
-
-        } catch (AuraHandledException ex) {
-            Database.rollback(sp);
-            throw ex;
-        } catch (Exception ex) {
-            Database.rollback(sp);
-            System.debug(LoggingLevel.ERROR, ex.getTypeName() + ': ' + ex.getMessage());
-            throw new AuraHandledException(
-                'Registration could not be processed. Please contact the event administrator.'
-            );
-        }
-    }
-
-
-    // ==========================================
-    // 4. SHARED BOOKING, EMAIL & WAITLIST HELPERS
-    // ==========================================
-
-    /**
-     * Inserts the Event Registration Opportunity along with its standard
-     * OpportunityLineItem (from Standard Pricebook) and OpportunityContactRole.
-     */
-    public static Opportunity createEventBooking(
-        Map<String, Object> data,
-        Product2 selectedProduct,
-        Contact attendee,
-        Id ownerId,
-        String stageName,
-        Boolean isGuest
+  public static Integer getDiscoveryWindowMonths() {
+    if (
+      discoveryWindowMonthsOverride != null &&
+      discoveryWindowMonthsOverride > 0
     ) {
-        return createEventBooking(
-            data,
-            selectedProduct,
-            attendee,
-            ownerId,
-            stageName,
-            isGuest,
-            null
+      return discoveryWindowMonthsOverride;
+    }
+    Event_Settings__mdt cfg = Event_Settings__mdt.getInstance('Default');
+    if (
+      cfg != null &&
+      cfg.Discovery_Window_Months__c != null &&
+      cfg.Discovery_Window_Months__c > 0
+    ) {
+      return cfg.Discovery_Window_Months__c.intValue();
+    }
+    return DEFAULT_DISCOVERY_WINDOW_MONTHS;
+  }
+
+  public static String getPortalBaseUrl() {
+    Event_Settings__mdt cfg = Event_Settings__mdt.getInstance('Default');
+    if (cfg != null && String.isNotBlank(cfg.Portal_Base_URL__c)) {
+      return cfg.Portal_Base_URL__c.trim();
+    }
+    return '';
+  }
+
+  @AuraEnabled(cacheable=true)
+  public static List<Product2> getOpenEvents() {
+    Datetime startTime = System.now();
+    Datetime endTime = startTime.addMonths(getDiscoveryWindowMonths());
+    Id eventRtId = getEventProductRecordTypeId();
+
+    return [
+      SELECT
+        Id,
+        Name,
+        Family,
+        Description,
+        Start_DateTime__c,
+        Max_Seats__c,
+        Remaining_Seats__c,
+        Allow_Special_Requests__c,
+        Ticket_Price__c
+      FROM Product2
+      WHERE
+        RecordTypeId = :eventRtId
+        AND Published__c = TRUE
+        AND Start_DateTime__c >= :startTime
+        AND Start_DateTime__c <= :endTime
+      WITH SYSTEM_MODE
+      ORDER BY Start_DateTime__c ASC
+      LIMIT 200
+    ];
+  }
+
+  // ==========================================
+  // 2. CHECK EXISTING REGISTRATIONS BY EMAIL
+  // ==========================================
+
+  @AuraEnabled
+  public static List<Id> getRegisteredEventIds(String email) {
+    if (String.isBlank(email)) {
+      return new List<Id>();
+    }
+
+    String normalizedEmail = email.trim().toLowerCase();
+
+    List<Opportunity> bookedOpps = [
+      SELECT Event_Product__c
+      FROM Opportunity
+      WHERE
+        Attendee__r.Email = :normalizedEmail
+        AND Event_Product__c != NULL
+        AND StageName IN :ACTIVE_BOOKING_STAGES
+      WITH SYSTEM_MODE
+    ];
+
+    List<Id> productIds = new List<Id>();
+    for (Opportunity opp : bookedOpps) {
+      productIds.add(opp.Event_Product__c);
+    }
+    return productIds;
+  }
+
+  public static Map<String, Object> getPaymentStatus(String paymentLinkId) {
+    if (String.isBlank(paymentLinkId)) {
+      throw new AuraHandledException('Payment link ID is required.');
+    }
+
+    List<Payment__c> payments = [
+      SELECT
+        Id,
+        Status__c,
+        Opportunity__c,
+        Opportunity__r.Booking_Reference__c,
+        Opportunity__r.Event_Product__r.Name,
+        Opportunity__r.Event_Product__r.Start_DateTime__c,
+        Payment_URL__c
+      FROM Payment__c
+      WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+
+    Map<String, Object> result = new Map<String, Object>();
+
+    if (payments.isEmpty()) {
+      result.put('status', 'NOT_FOUND');
+      result.put('message', 'Payment record not found');
+      return result;
+    }
+
+    Payment__c payment = payments[0];
+
+    if (payment.Status__c == 'Paid' && payment.Opportunity__c != null) {
+      result.put('status', 'CONFIRMED');
+      result.put('message', 'Payment successful - Registration confirmed');
+      result.put(
+        'bookingReference',
+        payment.Opportunity__r?.Booking_Reference__c
+      );
+      result.put('eventName', payment.Opportunity__r?.Event_Product__r?.Name);
+      if (payment.Opportunity__r?.Event_Product__r?.Start_DateTime__c != null) {
+        result.put(
+          'eventDate',
+          payment.Opportunity__r.Event_Product__r.Start_DateTime__c.format(
+            'MMMM dd, yyyy hh:mm a',
+            'Asia/Kolkata'
+          ) + ' IST'
         );
+      }
+    } else if (
+      payment.Status__c == 'Refunded' ||
+      payment.Status__c == 'Refund Required'
+    ) {
+      result.put('status', 'REFUNDED');
+      result.put('message', 'Event sold out - Refund initiated');
+    } else if (payment.Status__c == 'Expired') {
+      result.put('status', 'EXPIRED');
+      result.put('message', 'Payment link has expired');
+    } else if (payment.Status__c == 'Failed') {
+      result.put('status', 'FAILED');
+      result.put('message', 'Payment failed - Please try again');
+    } else {
+      result.put('status', 'PENDING');
+      result.put('message', 'Payment is being processed');
+      result.put('paymentUrl', payment.Payment_URL__c);
     }
 
-    public static Opportunity createEventBooking(
-        Map<String, Object> data,
-        Product2 selectedProduct,
-        Contact attendee,
-        Id ownerId,
-        String stageName,
-        Boolean isGuest,
-        DuplicateWarningInfo dupInfo
-    ) {
-        PricebookEntry pbe = ensureStandardPricebookEntry(selectedProduct.Id);
-        Id eventRegRtId = getEventRegistrationRecordTypeId();
+    return result;
+  }
 
-        String expStr = getText(data, 'yearsOfExperience');
-        Opportunity opp = new Opportunity(
-            Name = ('Event Interest - ' + selectedProduct.Name).left(120),
-            AccountId = attendee.AccountId,
-            Attendee__c = attendee.Id,
-            Event_Product__c = selectedProduct.Id,
-            StageName = stageName,
-            CloseDate = Date.today(),
-            Submitted_Company__c = getText(data, 'company'),
-            Submitted_Job_Title__c = getText(data, 'jobTitle'),
-            Qualification__c = getText(data, 'qualification'),
-            Years_of_Experience__c = String.isBlank(expStr) ? 0 : Decimal.valueOf(expStr)
+  // ==========================================
+  // 2B. GET PAYMENT LINK BY EMAIL AND EVENT
+  // ==========================================
+
+  @AuraEnabled
+  public static Map<String, Object> getPendingPaymentByEmail(
+    String email,
+    String eventId
+  ) {
+    if (String.isBlank(email) || String.isBlank(eventId)) {
+      return new Map<String, Object>{ 'status' => 'NOT_FOUND' };
+    }
+
+    String normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      List<Payment__c> payments = [
+        SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Status__c
+        FROM Payment__c
+        WHERE
+          Event_Product__c = :eventId
+          AND Lead__r.Email = :normalizedEmail
+          AND Status__c = 'Pending'
+          AND Expires_At__c > :System.now()
+        WITH SYSTEM_MODE
+        ORDER BY CreatedDate DESC
+        LIMIT 1
+      ];
+
+      if (
+        !payments.isEmpty() && String.isNotBlank(payments[0].Payment_URL__c)
+      ) {
+        return new Map<String, Object>{
+          'status' => 'PAYMENT_REQUIRED',
+          'paymentUrl' => payments[0].Payment_URL__c,
+          'paymentLinkId' => payments[0].Razorpay_Payment_Link_Id__c
+        };
+      }
+
+      return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'getPendingPaymentByEmail error: ' + ex.getMessage()
+      );
+      return new Map<String, Object>{ 'status' => 'ERROR' };
+    }
+  }
+
+  // ==========================================
+  // 3. PROCESS PUBLIC REGISTRATION
+  // ==========================================
+
+  public static String register(Map<String, Object> data) {
+    if (UserInfo.getUserType() != 'Guest') {
+      throw new AuraHandledException('Invalid registration request.');
+    }
+
+    // Verify reCAPTCHA BEFORE setting Savepoint (callouts cannot follow Savepoint)
+    String captchaToken = getText(data, 'captchaToken');
+    if (!RecaptchaService.verifyToken(captchaToken)) {
+      return 'CAPTCHA_FAILED';
+    }
+
+    Savepoint sp = Database.setSavepoint();
+
+    try {
+      String email = getText(data, 'email').toLowerCase();
+      Id productId = Id.valueOf(getText(data, 'eventId'));
+      Id eventRtId = getEventProductRecordTypeId();
+
+      Datetime nowTime = System.now();
+      Datetime endTime = nowTime.addMonths(getDiscoveryWindowMonths());
+
+      if (!Schema.sObjectType.Product2.isAccessible()) {
+        throw new AuraHandledException('This event is not available.');
+      }
+
+      List<Product2> visibleProducts = [
+        SELECT Id
+        FROM Product2
+        WHERE
+          Id = :productId
+          AND RecordTypeId = :eventRtId
+          AND Published__c = TRUE
+          AND Start_DateTime__c >= :nowTime
+          AND Start_DateTime__c <= :endTime
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+
+      if (visibleProducts.isEmpty()) {
+        throw new AuraHandledException('This event is not available.');
+      }
+
+      List<Product2> products = [
+        SELECT
+          Id,
+          Name,
+          CreatedById,
+          RecordTypeId,
+          Published__c,
+          Start_DateTime__c,
+          Remaining_Seats__c,
+          Allow_Special_Requests__c,
+          Ticket_Price__c
+        FROM Product2
+        WHERE Id = :productId
+        WITH SYSTEM_MODE
+        FOR UPDATE
+      ];
+
+      if (products.isEmpty()) {
+        throw new AuraHandledException('This event is not available.');
+      }
+
+      Product2 selectedProduct = products[0];
+
+      if (
+        selectedProduct.RecordTypeId != eventRtId ||
+        !selectedProduct.Published__c ||
+        selectedProduct.Start_DateTime__c == null ||
+        selectedProduct.Start_DateTime__c < nowTime ||
+        selectedProduct.Start_DateTime__c > endTime ||
+        selectedProduct.Remaining_Seats__c == null
+      ) {
+        throw new AuraHandledException('This event is not available.');
+      }
+
+      Id ownerId = resolveInternalOwnerId(selectedProduct.CreatedById);
+      if (ownerId == null) {
+        throw new AuraHandledException(
+          'Registration is currently unavailable.'
         );
-        if (dupInfo != null) {
-            opp.Potential_Duplicate__c = dupInfo.isDuplicate;
-            opp.Duplicate_Warning__c = dupInfo.warningText;
+      }
+
+      List<Opportunity> existing = [
+        SELECT Id
+        FROM Opportunity
+        WHERE
+          Event_Product__c = :productId
+          AND Attendee__r.Email = :email
+          AND StageName IN :ACTIVE_BOOKING_STAGES
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+      if (!existing.isEmpty()) {
+        return 'REQUEST_RECEIVED';
+      }
+
+      // Check for existing pending payment
+      List<Payment__c> pendingPayments = [
+        SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Expires_At__c
+        FROM Payment__c
+        WHERE
+          Event_Product__c = :productId
+          AND Lead__r.Email = :email
+          AND Status__c = 'Pending'
+          AND Expires_At__c > :System.now()
+        WITH SYSTEM_MODE
+        ORDER BY CreatedDate DESC
+        LIMIT 1
+      ];
+
+      if (!pendingPayments.isEmpty()) {
+        Map<String, Object> paymentResponse = new Map<String, Object>{
+          'status' => 'PAYMENT_REQUIRED',
+          'paymentUrl' => pendingPayments[0].Payment_URL__c,
+          'paymentLinkId' => pendingPayments[0].Razorpay_Payment_Link_Id__c
+        };
+        return JSON.serialize(paymentResponse);
+      }
+
+      // Check for an existing unconverted Lead already in a payment
+      // lifecycle stage for this event (prevents duplicate Leads and
+      // re-triggers payment link creation when a link is missing).
+      List<Lead> pendingLifecycleLeads = [
+        SELECT Id, Status
+        FROM Lead
+        WHERE
+          Email = :email
+          AND Event_Product__c = :productId
+          AND Status IN (
+            'Pending Payment',
+            'Pending VIP Approval',
+            'VIP Approved - Awaiting Payment'
+          )
+          AND IsConverted = FALSE
+        WITH SYSTEM_MODE
+        ORDER BY CreatedDate DESC
+        LIMIT 1
+      ];
+
+      if (!pendingLifecycleLeads.isEmpty()) {
+        if (pendingLifecycleLeads[0].Status == 'Pending Payment') {
+          // Re-request the payment link (covers links lost to failures)
+          LeadHandler.publishPaymentLinkRequest(
+            pendingLifecycleLeads[0].Id,
+            60
+          );
         }
-        if (eventRegRtId != null) {
-            opp.RecordTypeId = eventRegRtId;
-        }
-        if (pbe != null) {
-            opp.Pricebook2Id = pbe.Pricebook2Id;
-        }
-        if (ownerId != null) {
-            opp.OwnerId = ownerId;
-        }
+        return 'REQUEST_RECEIVED';
+      }
 
-        Database.insert(opp, isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE);
+      // Check if this is a PAID event
+      Boolean isPaidEvent =
+        selectedProduct.Ticket_Price__c != null &&
+        selectedProduct.Ticket_Price__c > 0;
 
-        if (pbe != null) {
-            OpportunityLineItem oli = new OpportunityLineItem(
-                OpportunityId = opp.Id,
-                PricebookEntryId = pbe.Id,
-                Quantity = 1,
-                UnitPrice = pbe.UnitPrice
-            );
-            Database.insert(oli, AccessLevel.SYSTEM_MODE);
-        }
-
-        OpportunityContactRole ocr = new OpportunityContactRole(
-            OpportunityId = opp.Id,
-            ContactId = attendee.Id,
-            Role = 'Attendee',
-            IsPrimary = true
-        );
-        Database.insert(ocr, AccessLevel.SYSTEM_MODE);
-
-        return opp;
-    }
-
-
-    public static void sendConfirmationEmail(
-        Id opportunityId,
-        String recipientEmail,
-        String firstName,
-        Product2 eventProduct
-    ) {
-        if (String.isBlank(recipientEmail) || eventProduct == null) {
-            return;
-        }
-
-        try {
-            String bookingRef = '';
-            if (opportunityId != null) {
-                List<Opportunity> savedOpps = [
-                    SELECT Booking_Reference__c
-                    FROM Opportunity
-                    WHERE Id = :opportunityId
-                    WITH SYSTEM_MODE
-                    LIMIT 1
-                ];
-                if (!savedOpps.isEmpty() && String.isNotBlank(savedOpps[0].Booking_Reference__c)) {
-                    bookingRef = savedOpps[0].Booking_Reference__c;
-                }
-            }
-            if (String.isBlank(bookingRef)) {
-                bookingRef = String.valueOf(opportunityId);
-            }
-
-            List<OrgWideEmailAddress> owes = [
-                SELECT Id
-                FROM OrgWideEmailAddress
-                WHERE Address = 'workevoqdipak@gmail.com'
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-
-            String greeting = String.isBlank(firstName) ? 'there' : firstName;
-            String eventDate = eventProduct.Start_DateTime__c != null
-                ? eventProduct.Start_DateTime__c.format('MMMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
-                : 'TBC';
-
-            String body =
-                'Hi ' + greeting + ',\n\n' +
-                'Great news! Your seat for ' + eventProduct.Name + ' is officially confirmed.\n\n' +
-                'Date and Time: ' + eventDate + '\n' +
-                'Booking Reference: ' + bookingRef + '\n\n' +
-                'Please show this email at the entrance for a smooth check-in.\n\n' +
-                'See you there!\n\n' +
-                'Warm regards,\n' +
-                'The Events Team';
-
-            Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
-            mail.setToAddresses(new List<String>{ recipientEmail });
-            mail.setSubject('You\'re confirmed for the event! \uD83C\uDF89');
-            mail.setPlainTextBody(body);
-            mail.setHtmlBody(EventCheckInService.buildQrPassHtml(
-                greeting,
-                'Registration Confirmed!',
-                'Great news! Your seat for ' + eventProduct.Name + ' is officially confirmed.',
-                eventProduct.Name,
-                eventDate,
-                bookingRef,
-                'Please show this QR pass at the entrance for a smooth check-in.'
-            ));
-
-            if (!owes.isEmpty()) {
-                mail.setOrgWideEmailAddressId(owes[0].Id);
-            }
-
-            Messaging.SendEmailResult[] results = Messaging.sendEmail(
-                new List<Messaging.SingleEmailMessage>{ mail },
-                false
-            );
-
-            for (Messaging.SendEmailResult res : results) {
-                if (!res.isSuccess()) {
-                    for (Messaging.SendEmailError err : res.getErrors()) {
-                        System.debug(
-                            LoggingLevel.ERROR,
-                            'Confirmation email error: ' + err.getMessage()
-                        );
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            System.debug(
-                LoggingLevel.ERROR,
-                'Confirmation email failed: ' + ex.getMessage()
-            );
-        }
-    }
-
-
-    @TestVisible
-    private static Id resolveInternalOwnerId(Id preferredOwnerId) {
-        if (preferredOwnerId != null) {
-            List<User> preferred = [
-                SELECT Id
-                FROM User
-                WHERE Id = :preferredOwnerId
-                  AND IsActive = TRUE
-                  AND UserType = 'Standard'
-                  AND Profile.UserLicense.Name = 'Salesforce'
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-            if (!preferred.isEmpty()) {
-                return preferred[0].Id;
-            }
-        }
-
-        List<User> organizers = [
-            SELECT Id
-            FROM User
-            WHERE IsActive = TRUE
-              AND UserType = 'Standard'
-              AND Profile.Name = 'Event_Organizer'
-              AND Profile.UserLicense.Name = 'Salesforce'
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        if (!organizers.isEmpty()) {
-            return organizers[0].Id;
-        }
-
-        List<User> admins = [
-            SELECT Id
-            FROM User
-            WHERE IsActive = TRUE
-              AND UserType = 'Standard'
-              AND Profile.Name = 'System Administrator'
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        return admins.isEmpty() ? null : admins[0].Id;
-    }
-
-
-    public static String processFullEventWaitlist(
-        Map<String, Object> data,
-        Contact existingContact,
-        Product2 selectedProduct,
-        Id ownerId,
-        Boolean isGuest
-    ) {
-        String email = getText(data, 'email').toLowerCase();
-        createWaitlistLead(data, email, selectedProduct, ownerId, isGuest);
-        return isGuest ? 'REQUEST_RECEIVED' : 'WAITLIST_ADDED';
-    }
-
-
-    private static String buildOutreachNote(
-        String prefix,
-        String eventName,
-        String qualification,
-        String yearsOfExperience
-    ) {
-        String note = prefix + ': ' + eventName;
-        if (String.isNotBlank(qualification)) {
-            note += ' | Qualification: ' + qualification;
-        }
-        if (String.isNotBlank(yearsOfExperience)) {
-            note += ' | Experience: ' + yearsOfExperience + ' yrs';
-        }
-        return note;
-    }
-
-
-    private static void createWaitlistLead(
-        Map<String, Object> data,
-        String email,
-        Product2 selectedProduct,
-        Id ownerId,
-        Boolean isGuest
-    ) {
-        String note = buildOutreachNote(
-            'Waitlist event',
-            selectedProduct.Name,
-            getText(data, 'qualification'),
-            getText(data, 'yearsOfExperience')
-        );
-
+      // ===== PAID EVENT LOGIC =====
+      if (isPaidEvent) {
         DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
 
-        String firstName = getText(data, 'firstName');
-        String lastName = getText(data, 'lastName');
-        String company = getText(data, 'company');
-
-        Lead waitlistLead = new Lead(
-            OwnerId = ownerId != null ? ownerId : UserInfo.getUserId(),
-            FirstName = firstName,
-            LastName = lastName,
-            Email = email,
-            Phone = getText(data, 'phone'),
-            Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
-            Title = getText(data, 'jobTitle'),
-            LeadSource = WAITLIST_LEAD_SOURCE,
-            Status = OPEN_LEAD_STATUS,
-            Event_Product__c = selectedProduct.Id,
-            Potential_Duplicate__c = dupInfo.isDuplicate,
-            Duplicate_Warning__c = dupInfo.warningText,
-            Description = note
-        );
-        Database.insert(
-            waitlistLead,
-            allowDuplicateDmlOptions(),
-            isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
-        );
-    }
-
-
-    /**
-     * Option B: Creates one unconverted 'VIP Rejected' Lead per rejected VIP
-     * Opportunity, flagged with soft duplicate warning metadata. Never rolls back
-     * VIP rejection on error.
-     */
-    public static void createLeadsForRejectedVIPs(List<Opportunity> rejectedOpps) {
-        if (rejectedOpps == null || rejectedOpps.isEmpty()) {
-            return;
+        // Scenario 1: Event is full and NO VIP requests allowed → Waitlist
+        if (
+          selectedProduct.Remaining_Seats__c <= 0 &&
+          !selectedProduct.Allow_Special_Requests__c
+        ) {
+          return processFullEventWaitlist(
+            data,
+            null,
+            selectedProduct,
+            ownerId,
+            true
+          );
         }
 
-        try {
-            Set<Id> oppIds = new Set<Id>();
-            for (Opportunity opp : rejectedOpps) {
-                if (opp.Id != null) {
-                    oppIds.add(opp.Id);
-                }
-            }
-            if (oppIds.isEmpty()) {
-                return;
-            }
+        // Scenario 2: Event is full and VIP requests ARE allowed → VIP Approval
+        if (
+          selectedProduct.Remaining_Seats__c <= 0 &&
+          selectedProduct.Allow_Special_Requests__c
+        ) {
+          String firstName = getText(data, 'firstName');
+          String lastName = getText(data, 'lastName');
+          String company = getText(data, 'company');
+          String expStr = getText(data, 'yearsOfExperience');
 
-            List<Opportunity> detailedOpps = [
-                SELECT Id,
-                       Attendee__c,
-                       Attendee__r.FirstName,
-                       Attendee__r.LastName,
-                       Attendee__r.Email,
-                       Attendee__r.Phone,
-                       Attendee__r.Title,
-                       Attendee__r.Account.Name,
-                       Event_Product__c,
-                       Event_Product__r.Name,
-                       Event_Product__r.CreatedById,
-                       Submitted_Company__c,
-                       Submitted_Job_Title__c,
-                       Qualification__c,
-                       Years_of_Experience__c
-                FROM Opportunity
-                WHERE Id IN :oppIds
-                  AND Attendee__c != NULL
-                WITH SYSTEM_MODE
-            ];
-
-            if (detailedOpps.isEmpty()) {
-                return;
-            }
-
-            Set<String> emails = new Set<String>();
-            Set<Id> creatorIds = new Set<Id>();
-            for (Opportunity opp : detailedOpps) {
-                if (String.isNotBlank(opp.Attendee__r.Email)) {
-                    emails.add(opp.Attendee__r.Email.trim().toLowerCase());
-                }
-                if (opp.Event_Product__r != null && opp.Event_Product__r.CreatedById != null) {
-                    creatorIds.add(opp.Event_Product__r.CreatedById);
-                }
-            }
-            if (emails.isEmpty()) {
-                return;
-            }
-
-            Map<Id, User> activeCreators = creatorIds.isEmpty()
-                ? new Map<Id, User>()
-                : new Map<Id, User>([
-                      SELECT Id
-                      FROM User
-                      WHERE Id IN :creatorIds
-                        AND IsActive = TRUE
-                        AND UserType = 'Standard'
-                        AND Profile.UserLicense.Name = 'Salesforce'
-                      WITH SYSTEM_MODE
-                  ]);
-
-            Id fallbackOwnerId = resolveInternalOwnerId(null);
-            Map<String, DuplicateWarningInfo> warningsByEmail = buildDuplicateWarnings(emails);
-            Database.DmlOptions dmlOpts = allowDuplicateDmlOptions();
-            dmlOpts.optAllOrNone = false;
-            List<Lead> leadsToInsert = new List<Lead>();
-
-            for (Opportunity opp : detailedOpps) {
-                if (opp.Attendee__r == null || String.isBlank(opp.Attendee__r.Email)) {
-                    continue;
-                }
-                String email = opp.Attendee__r.Email.trim().toLowerCase();
-                String eventName = opp.Event_Product__r != null ? opp.Event_Product__r.Name : 'Event';
-                String qualification = opp.Qualification__c;
-                String experience = opp.Years_of_Experience__c != null
-                    ? String.valueOf(opp.Years_of_Experience__c.stripTrailingZeros())
-                    : '';
-                String note = buildOutreachNote('VIP request rejected', eventName, qualification, experience);
-
-                Id creatorId = opp.Event_Product__r != null ? opp.Event_Product__r.CreatedById : null;
-                Id leadOwnerId = (creatorId != null && activeCreators.containsKey(creatorId))
-                    ? creatorId
-                    : (fallbackOwnerId != null ? fallbackOwnerId : UserInfo.getUserId());
-
-                String firstName = opp.Attendee__r.FirstName;
-                String lastName = String.isBlank(opp.Attendee__r.LastName) ? 'Attendee' : opp.Attendee__r.LastName;
-                String company = String.isNotBlank(opp.Submitted_Company__c)
-                    ? opp.Submitted_Company__c
-                    : (opp.Attendee__r.Account != null && String.isNotBlank(opp.Attendee__r.Account.Name))
-                        ? opp.Attendee__r.Account.Name
-                        : ((String.isBlank(firstName) ? '' : firstName + ' ') + lastName).trim();
-                String title = String.isNotBlank(opp.Submitted_Job_Title__c)
-                    ? opp.Submitted_Job_Title__c
-                    : opp.Attendee__r.Title;
-
-                DuplicateWarningInfo dupInfo = warningsByEmail.get(email);
-                Lead rejectedLead = new Lead(
-                    OwnerId = leadOwnerId,
-                    FirstName = firstName,
-                    LastName = lastName,
-                    Email = email,
-                    Phone = opp.Attendee__r.Phone,
-                    Company = company.left(255),
-                    Title = String.isBlank(title) ? null : title.left(128),
-                    LeadSource = VIP_REJECTED_LEAD_SOURCE,
-                    Status = OPEN_LEAD_STATUS,
-                    Event_Product__c = opp.Event_Product__c,
-                    Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
-                    Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
-                    Description = note
-                );
-                leadsToInsert.add(rejectedLead);
-            }
-
-            if (!leadsToInsert.isEmpty()) {
-                logSaveErrors(
-                    'Rejected VIP Lead insert',
-                    Database.insert(leadsToInsert, dmlOpts, AccessLevel.SYSTEM_MODE)
-                );
-            }
-        } catch (Exception ex) {
-            System.debug(
-                LoggingLevel.ERROR,
-                'Rejected VIP Lead creation failed: ' + ex.getMessage()
-            );
-        }
-    }
-
-
-    public static void addContactsToOutreachCampaign(Set<Id> contactIds) {
-        if (contactIds == null || contactIds.isEmpty()) {
-            return;
-        }
-
-        try {
-            List<Campaign> campaigns = [
-                SELECT Id
-                FROM Campaign
-                WHERE Name = :OUTREACH_CAMPAIGN_NAME
-                  AND IsActive = TRUE
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-
-            Id campaignId;
-            if (!campaigns.isEmpty()) {
-                campaignId = campaigns[0].Id;
-            } else {
-                List<Campaign> inactiveMatches = [
-                    SELECT Id, IsActive
-                    FROM Campaign
-                    WHERE Name = :OUTREACH_CAMPAIGN_NAME
-                    WITH SYSTEM_MODE
-                    LIMIT 1
-                ];
-                if (!inactiveMatches.isEmpty()) {
-                    campaignId = inactiveMatches[0].Id;
-                } else {
-                    Campaign outreach = new Campaign(
-                        Name = OUTREACH_CAMPAIGN_NAME,
-                        IsActive = true,
-                        Status = 'In Progress',
-                        Type = 'Email',
-                        OwnerId = resolveMarketingOwnerId()
-                    );
-                    Database.insert(outreach, AccessLevel.SYSTEM_MODE);
-                    campaignId = outreach.Id;
-                }
-            }
-
-            Set<Id> alreadyMembers = new Set<Id>();
-            for (CampaignMember cm : [
-                SELECT ContactId
-                FROM CampaignMember
-                WHERE CampaignId = :campaignId
-                  AND ContactId IN :contactIds
-                WITH SYSTEM_MODE
-            ]) {
-                alreadyMembers.add(cm.ContactId);
-            }
-
-            List<CampaignMember> toInsert = new List<CampaignMember>();
-            for (Id cId : contactIds) {
-                if (cId != null && !alreadyMembers.contains(cId)) {
-                    toInsert.add(new CampaignMember(
-                        CampaignId = campaignId,
-                        ContactId = cId
-                    ));
-                }
-            }
-
-            if (!toInsert.isEmpty()) {
-                logSaveErrors(
-                    'CampaignMember insert',
-                    Database.insert(toInsert, false, AccessLevel.SYSTEM_MODE)
-                );
-            }
-        } catch (Exception ex) {
-            System.debug(
-                LoggingLevel.ERROR,
-                'Outreach campaign sync failed: ' + ex.getMessage()
-            );
-        }
-    }
-
-
-    private static void logSaveErrors(String context, Database.SaveResult[] results) {
-        for (Database.SaveResult sr : results) {
-            if (!sr.isSuccess()) {
-                for (Database.Error err : sr.getErrors()) {
-                    System.debug(
-                        LoggingLevel.ERROR,
-                        context + ' error: ' + err.getMessage()
-                    );
-                }
-            }
-        }
-    }
-
-
-    private static Id resolveMarketingOwnerId() {
-        List<User> organizers = [
-            SELECT Id
-            FROM User
-            WHERE IsActive = TRUE
-              AND UserType = 'Standard'
-              AND UserPermissionsMarketingUser = TRUE
-              AND Profile.Name = 'Event_Organizer'
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        if (!organizers.isEmpty()) {
-            return organizers[0].Id;
-        }
-
-        List<User> admins = [
-            SELECT Id
-            FROM User
-            WHERE IsActive = TRUE
-              AND UserType = 'Standard'
-              AND UserPermissionsMarketingUser = TRUE
-              AND Profile.Name = 'System Administrator'
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-        if (!admins.isEmpty()) {
-            return admins[0].Id;
-        }
-
-        return resolveInternalOwnerId(null);
-    }
-
-
-    // ==========================================
-    // 5. FIND OR CREATE CONTACT
-    // ==========================================
-
-    public static Contact createLeadAndConvert(
-        Map<String, Object> data,
-        String email,
-        Id productId,
-        Id ownerId,
-        DuplicateWarningInfo dupInfo,
-        Boolean isGuest
-    ) {
-        String firstName = getText(data, 'firstName');
-        String lastName = getText(data, 'lastName');
-        String company = getText(data, 'company');
-
-        Lead candidate = new Lead(
+          Lead vipLead = new Lead(
             OwnerId = ownerId,
             FirstName = firstName,
             LastName = lastName,
             Email = email,
             Phone = getText(data, 'phone'),
-            Company = String.isBlank(company) ? (firstName + ' ' + lastName) : company,
+            Company = String.isBlank(company)
+              ? (firstName + ' ' + lastName)
+              : company,
             Title = getText(data, 'jobTitle'),
+            Status = 'Pending VIP Approval',
+            LeadSource = 'Event Registration',
             Event_Product__c = productId,
+            Is_VIP_Request__c = true,
+            Qualification__c = getText(data, 'qualification'),
+            Years_of_Experience__c = String.isBlank(expStr)
+              ? 0
+              : Decimal.valueOf(expStr),
             Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
-            Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null
+            Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
+            Description = 'VIP request for event: ' + selectedProduct.Name
+          );
+
+          Database.insert(
+            vipLead,
+            allowDuplicateDmlOptions(),
+            AccessLevel.SYSTEM_MODE
+          );
+
+          Approval.ProcessSubmitRequest approvalReq = new Approval.ProcessSubmitRequest();
+          approvalReq.setObjectId(vipLead.Id);
+          approvalReq.setSubmitterId(ownerId);
+          approvalReq.setProcessDefinitionNameOrId('VIP_Lead_Approval');
+          approvalReq.setSkipEntryCriteria(false);
+          Approval.ProcessResult approvalRes = Approval.process(approvalReq);
+          if (!approvalRes.isSuccess()) {
+            System.debug(
+              LoggingLevel.ERROR,
+              'VIP Lead approval submission failed: ' + approvalRes.getErrors()
+            );
+          }
+
+          return 'REQUEST_RECEIVED';
+        }
+
+        // Scenario 3: Seats available → Create Lead with Pending Payment
+        String firstName = getText(data, 'firstName');
+        String lastName = getText(data, 'lastName');
+        String company = getText(data, 'company');
+        String expStr = getText(data, 'yearsOfExperience');
+
+        Lead paymentLead = new Lead(
+          OwnerId = ownerId,
+          FirstName = firstName,
+          LastName = lastName,
+          Email = email,
+          Phone = getText(data, 'phone'),
+          Company = String.isBlank(company)
+            ? (firstName + ' ' + lastName)
+            : company,
+          Title = getText(data, 'jobTitle'),
+          Status = 'Pending Payment',
+          LeadSource = 'Event Registration',
+          Event_Product__c = productId,
+          Is_VIP_Request__c = false,
+          Qualification__c = getText(data, 'qualification'),
+          Years_of_Experience__c = String.isBlank(expStr)
+            ? 0
+            : Decimal.valueOf(expStr),
+          Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+          Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
+          Description = 'Pending payment for event: ' + selectedProduct.Name
         );
-        if (!isGuest && !Schema.sObjectType.Lead.isCreateable()) {
-            throw new AuraHandledException('Insufficient permissions to create Lead.');
-        }
-        AccessLevel mode = isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE;
-        Database.insert(candidate, allowDuplicateDmlOptions(), mode);
 
-        List<LeadStatus> convertedStatuses = [
-            SELECT MasterLabel
-            FROM LeadStatus
-            WHERE IsConverted = TRUE
-            WITH SYSTEM_MODE
-            LIMIT 1
-        ];
-
-        Database.LeadConvert conversion = new Database.LeadConvert();
-        conversion.setLeadId(candidate.Id);
-        conversion.setConvertedStatus(convertedStatuses[0].MasterLabel);
-        conversion.setOwnerId(ownerId);
-        conversion.setDoNotCreateOpportunity(true);
-        conversion.setSendNotificationEmail(false);
-        conversion.setBypassAccountDedupeCheck(true);
-        conversion.setBypassContactDedupeCheck(true);
-
-        Database.LeadConvertResult result = Database.convertLead(
-            conversion,
-            false,
-            isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
+        Database.insert(
+          paymentLead,
+          allowDuplicateDmlOptions(),
+          AccessLevel.SYSTEM_MODE
         );
 
-        if (!result.isSuccess()) {
-            String errDetail = result.getErrors().isEmpty()
-                ? 'Unknown conversion error'
-                : result.getErrors()[0].getStatusCode() + ': ' + result.getErrors()[0].getMessage();
-            System.debug(LoggingLevel.ERROR, 'Lead conversion failed: ' + errDetail);
-            String msg = Test.isRunningTest()
-                ? 'Unable to process the attendee record (' + errDetail + ').'
-                : 'Unable to process the attendee record.';
-            AuraHandledException ahe = new AuraHandledException(msg);
-            ahe.setMessage(msg);
-            throw ahe;
-        }
+        // Return REQUEST_RECEIVED - LWC will poll for payment URL
+        // The LeadTrigger will create the payment link asynchronously
+        return 'REQUEST_RECEIVED';
+      }
 
-        return [
-            SELECT Id, AccountId
-            FROM Contact
-            WHERE Id = :result.getContactId()
-            WITH SYSTEM_MODE
-            LIMIT 1
+      // ===== FREE EVENT LOGIC (Original Flow) =====
+
+      if (
+        selectedProduct.Remaining_Seats__c <= 0 &&
+        !selectedProduct.Allow_Special_Requests__c
+      ) {
+        return processFullEventWaitlist(
+          data,
+          null,
+          selectedProduct,
+          ownerId,
+          true
+        );
+      }
+
+      DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
+      Contact attendee = createLeadAndConvert(
+        data,
+        email,
+        selectedProduct.Id,
+        ownerId,
+        dupInfo,
+        true
+      );
+
+      if (attendee == null) {
+        return 'REQUEST_RECEIVED';
+      }
+
+      String bookingStage = selectedProduct.Remaining_Seats__c > 0
+        ? CONFIRMED_STAGE
+        : PENDING_STAGE;
+
+      Opportunity opp = createEventBooking(
+        data,
+        selectedProduct,
+        attendee,
+        ownerId,
+        bookingStage,
+        true,
+        dupInfo
+      );
+
+      if (bookingStage == CONFIRMED_STAGE) {
+        sendConfirmationEmail(
+          opp.Id,
+          email,
+          getText(data, 'firstName'),
+          selectedProduct
+        );
+      }
+
+      return 'REQUEST_RECEIVED';
+    } catch (AuraHandledException ex) {
+      Database.rollback(sp);
+      throw ex;
+    } catch (Exception ex) {
+      Database.rollback(sp);
+      System.debug(
+        LoggingLevel.ERROR,
+        ex.getTypeName() + ': ' + ex.getMessage()
+      );
+      throw new AuraHandledException(
+        'Registration could not be processed. Please contact the event administrator.'
+      );
+    }
+  }
+
+  // ==========================================
+  // 4. SHARED BOOKING, EMAIL & WAITLIST HELPERS
+  // ==========================================
+
+  /**
+   * Inserts the Event Registration Opportunity along with its standard
+   * OpportunityLineItem (from Standard Pricebook) and OpportunityContactRole.
+   */
+  public static Opportunity createEventBooking(
+    Map<String, Object> data,
+    Product2 selectedProduct,
+    Contact attendee,
+    Id ownerId,
+    String stageName,
+    Boolean isGuest
+  ) {
+    return createEventBooking(
+      data,
+      selectedProduct,
+      attendee,
+      ownerId,
+      stageName,
+      isGuest,
+      null
+    );
+  }
+
+  public static Opportunity createEventBooking(
+    Map<String, Object> data,
+    Product2 selectedProduct,
+    Contact attendee,
+    Id ownerId,
+    String stageName,
+    Boolean isGuest,
+    DuplicateWarningInfo dupInfo
+  ) {
+    PricebookEntry pbe = ensureStandardPricebookEntry(selectedProduct.Id);
+    Id eventRegRtId = getEventRegistrationRecordTypeId();
+
+    String expStr = getText(data, 'yearsOfExperience');
+    Opportunity opp = new Opportunity(
+      Name = ('Event Interest - ' + selectedProduct.Name).left(120),
+      AccountId = attendee.AccountId,
+      Attendee__c = attendee.Id,
+      Event_Product__c = selectedProduct.Id,
+      StageName = stageName,
+      CloseDate = Date.today(),
+      Submitted_Company__c = getText(data, 'company'),
+      Submitted_Job_Title__c = getText(data, 'jobTitle'),
+      Qualification__c = getText(data, 'qualification'),
+      Years_of_Experience__c = String.isBlank(expStr)
+        ? 0
+        : Decimal.valueOf(expStr)
+    );
+    if (dupInfo != null) {
+      opp.Potential_Duplicate__c = dupInfo.isDuplicate;
+      opp.Duplicate_Warning__c = dupInfo.warningText;
+    }
+    if (eventRegRtId != null) {
+      opp.RecordTypeId = eventRegRtId;
+    }
+    if (pbe != null) {
+      opp.Pricebook2Id = pbe.Pricebook2Id;
+    }
+    if (ownerId != null) {
+      opp.OwnerId = ownerId;
+    }
+
+    Database.insert(
+      opp,
+      isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
+    );
+
+    if (pbe != null) {
+      OpportunityLineItem oli = new OpportunityLineItem(
+        OpportunityId = opp.Id,
+        PricebookEntryId = pbe.Id,
+        Quantity = 1,
+        UnitPrice = pbe.UnitPrice
+      );
+      Database.insert(oli, AccessLevel.SYSTEM_MODE);
+    }
+
+    OpportunityContactRole ocr = new OpportunityContactRole(
+      OpportunityId = opp.Id,
+      ContactId = attendee.Id,
+      Role = 'Attendee',
+      IsPrimary = true
+    );
+    Database.insert(ocr, AccessLevel.SYSTEM_MODE);
+
+    return opp;
+  }
+
+  public static void sendConfirmationEmail(
+    Id opportunityId,
+    String recipientEmail,
+    String firstName,
+    Product2 eventProduct
+  ) {
+    if (String.isBlank(recipientEmail) || eventProduct == null) {
+      return;
+    }
+
+    try {
+      String bookingRef = '';
+      if (opportunityId != null) {
+        List<Opportunity> savedOpps = [
+          SELECT Booking_Reference__c
+          FROM Opportunity
+          WHERE Id = :opportunityId
+          WITH SYSTEM_MODE
+          LIMIT 1
         ];
+        if (
+          !savedOpps.isEmpty() &&
+          String.isNotBlank(savedOpps[0].Booking_Reference__c)
+        ) {
+          bookingRef = savedOpps[0].Booking_Reference__c;
+        }
+      }
+      if (String.isBlank(bookingRef)) {
+        bookingRef = String.valueOf(opportunityId);
+      }
+
+      List<OrgWideEmailAddress> owes = [
+        SELECT Id
+        FROM OrgWideEmailAddress
+        WHERE Address = 'workevoqdipak@gmail.com'
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+
+      String greeting = String.isBlank(firstName) ? 'there' : firstName;
+      String eventDate = eventProduct.Start_DateTime__c != null
+        ? eventProduct.Start_DateTime__c.format(
+            'MMMM dd, yyyy hh:mm a',
+            'Asia/Kolkata'
+          ) + ' IST'
+        : 'TBC';
+
+      String body =
+        'Hi ' +
+        greeting +
+        ',\n\n' +
+        'Great news! Your seat for ' +
+        eventProduct.Name +
+        ' is officially confirmed.\n\n' +
+        'Date and Time: ' +
+        eventDate +
+        '\n' +
+        'Booking Reference: ' +
+        bookingRef +
+        '\n\n' +
+        'Please show this email at the entrance for a smooth check-in.\n\n' +
+        'See you there!\n\n' +
+        'Warm regards,\n' +
+        'The Events Team';
+
+      Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+      mail.setToAddresses(new List<String>{ recipientEmail });
+      mail.setSubject('You\'re confirmed for the event! \uD83C\uDF89');
+      mail.setPlainTextBody(body);
+      mail.setHtmlBody(
+        EventCheckInService.buildQrPassHtml(
+          greeting,
+          'Registration Confirmed!',
+          'Great news! Your seat for ' +
+            eventProduct.Name +
+            ' is officially confirmed.',
+          eventProduct.Name,
+          eventDate,
+          bookingRef,
+          'Please show this QR pass at the entrance for a smooth check-in.'
+        )
+      );
+
+      if (!owes.isEmpty()) {
+        mail.setOrgWideEmailAddressId(owes[0].Id);
+      }
+
+      Messaging.EmailFileAttachment calendarInvite = EventCheckInService.buildCalendarInviteAttachment(
+        eventProduct.Name,
+        eventProduct.Start_DateTime__c,
+        bookingRef,
+        'CloudMeet Registration Confirmed - Booking Reference: ' + bookingRef
+      );
+      if (calendarInvite != null) {
+        mail.setFileAttachments(
+          new List<Messaging.EmailFileAttachment>{ calendarInvite }
+        );
+      }
+
+      Messaging.SendEmailResult[] results = Messaging.sendEmail(
+        new List<Messaging.SingleEmailMessage>{ mail },
+        false
+      );
+
+      for (Messaging.SendEmailResult res : results) {
+        if (!res.isSuccess()) {
+          for (Messaging.SendEmailError err : res.getErrors()) {
+            System.debug(
+              LoggingLevel.ERROR,
+              'Confirmation email error: ' + err.getMessage()
+            );
+          }
+        }
+      }
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Confirmation email failed: ' + ex.getMessage()
+      );
+    }
+  }
+
+  @TestVisible
+  private static Id resolveInternalOwnerId(Id preferredOwnerId) {
+    if (preferredOwnerId != null) {
+      List<User> preferred = [
+        SELECT Id
+        FROM User
+        WHERE
+          Id = :preferredOwnerId
+          AND IsActive = TRUE
+          AND UserType = 'Standard'
+          AND Profile.UserLicense.Name = 'Salesforce'
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+      if (!preferred.isEmpty()) {
+        return preferred[0].Id;
+      }
     }
 
-
-    private static String getText(Map<String, Object> data, String key) {
-        Object value = data.get(key);
-        return value == null ? '' : String.valueOf(value).trim();
+    List<User> organizers = [
+      SELECT Id
+      FROM User
+      WHERE
+        IsActive = TRUE
+        AND UserType = 'Standard'
+        AND Profile.Name = 'Event_Organizer'
+        AND Profile.UserLicense.Name = 'Salesforce'
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (!organizers.isEmpty()) {
+      return organizers[0].Id;
     }
 
-    /**
-     * @description Privacy-safe registration status lookup for portal visitors.
-     *              Requires Email AND either Booking Reference (e.g. BOOK-0031) or Last Name
-     *              so strangers cannot look up bookings by email alone.
-     */
-    @AuraEnabled
-    public static List<Map<String, Object>> lookupRegistration(String email, String verification) {
-        String normalizedEmail = String.isNotBlank(email) ? email.trim().toLowerCase() : '';
-        String token = String.isNotBlank(verification) ? verification.trim() : '';
+    List<User> admins = [
+      SELECT Id
+      FROM User
+      WHERE
+        IsActive = TRUE
+        AND UserType = 'Standard'
+        AND Profile.Name = 'System Administrator'
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    return admins.isEmpty() ? null : admins[0].Id;
+  }
 
-        if (String.isBlank(normalizedEmail) || String.isBlank(token)) {
-            throw new AuraHandledException('Please enter both your Email and Booking Reference (or Last Name).');
-        }
+  public static String processFullEventWaitlist(
+    Map<String, Object> data,
+    Contact existingContact,
+    Product2 selectedProduct,
+    Id ownerId,
+    Boolean isGuest
+  ) {
+    String email = getText(data, 'email').toLowerCase();
+    createWaitlistLead(data, email, selectedProduct, ownerId, isGuest);
+    return isGuest ? 'REQUEST_RECEIVED' : 'WAITLIST_ADDED';
+  }
 
-        List<Map<String, Object>> results = new List<Map<String, Object>>();
-        String tokenLower = token.toLowerCase();
-
-        // 1. Confirmed / Approved / Pending / Rejected Opportunities matching Email + (BookingRef or LastName)
-        for (Opportunity opp : [
-            SELECT Booking_Reference__c,
-                   StageName,
-                   Payment_Status__c,
-                   Checked_In__c,
-                   Attendee__r.LastName,
-                   Event_Product__r.Name,
-                   Event_Product__r.Start_DateTime__c,
-                   CreatedDate
-            FROM Opportunity
-            WHERE Attendee__r.Email = :normalizedEmail
-              AND Event_Product__c != NULL
-            WITH SYSTEM_MODE
-            ORDER BY CreatedDate DESC
-            LIMIT 25
-        ]) {
-            Boolean refMatches = String.isNotBlank(opp.Booking_Reference__c) &&
-                opp.Booking_Reference__c.equalsIgnoreCase(token);
-            Boolean nameMatches = String.isNotBlank(opp.Attendee__r?.LastName) &&
-                opp.Attendee__r.LastName.trim().toLowerCase() == tokenLower;
-
-            if (!refMatches && !nameMatches) {
-                continue;
-            }
-
-            String tone = 'info';
-            if (opp.StageName == 'Confirmed' || opp.StageName == 'Approved') {
-                tone = 'success';
-            } else if (opp.StageName == 'Pending Approval') {
-                tone = 'vip';
-            } else if (opp.StageName == 'Rejected' || opp.StageName == 'Closed Lost') {
-                tone = 'error';
-            }
-
-            results.add(new Map<String, Object>{
-                'id' => opp.Id,
-                'eventName' => opp.Event_Product__r?.Name,
-                'eventDate' => opp.Event_Product__r?.Start_DateTime__c != null
-                    ? opp.Event_Product__r.Start_DateTime__c.format('MMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
-                    : 'TBC',
-                'bookingReference' => opp.Booking_Reference__c,
-                'statusLabel' => opp.StageName == 'Approved' ? 'VIP Approved' : opp.StageName,
-                'statusTone' => tone,
-                'paymentStatus' => opp.Payment_Status__c,
-                'checkedIn' => opp.Checked_In__c == true,
-                'paymentUrl' => null
-            });
-        }
-
-        // 2. Active pre-conversion Leads (Pending Payment, Pending VIP Approval, VIP Approved - Awaiting Payment, Waitlist)
-        for (Lead l : [
-            SELECT Id,
-                   LastName,
-                   Status,
-                   LeadSource,
-                   Is_VIP_Request__c,
-                   Payment_URL__c,
-                   Event_Product__r.Name,
-                   Event_Product__r.Start_DateTime__c,
-                   CreatedDate
-            FROM Lead
-            WHERE Email = :normalizedEmail
-              AND IsConverted = FALSE
-              AND Event_Product__c != NULL
-              AND (LastName = :token OR Status IN ('Pending Payment', 'Pending VIP Approval', 'VIP Approved - Awaiting Payment'))
-            WITH SYSTEM_MODE
-            ORDER BY CreatedDate DESC
-            LIMIT 10
-        ]) {
-            if (String.isBlank(l.LastName) || l.LastName.trim().toLowerCase() != tokenLower) {
-                continue;
-            }
-
-            String tone = 'warning';
-            if (l.Status == 'Pending VIP Approval' || l.Status == 'VIP Approved - Awaiting Payment') {
-                tone = 'vip';
-            } else if (l.LeadSource == 'VIP Rejected' || l.Status == 'Closed - Not Converted') {
-                tone = 'error';
-            }
-
-            String payUrl = (l.Status == 'Pending Payment' || l.Status == 'VIP Approved - Awaiting Payment')
-                ? l.Payment_URL__c
-                : null;
-
-            results.add(new Map<String, Object>{
-                'id' => l.Id,
-                'eventName' => l.Event_Product__r?.Name,
-                'eventDate' => l.Event_Product__r?.Start_DateTime__c != null
-                    ? l.Event_Product__r.Start_DateTime__c.format('MMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
-                    : 'TBC',
-                'bookingReference' => l.Is_VIP_Request__c ? 'VIP Request' : 'Pending',
-                'statusLabel' => l.Status,
-                'statusTone' => tone,
-                'paymentStatus' => payUrl != null ? 'Awaiting Payment' : null,
-                'checkedIn' => false,
-                'paymentUrl' => payUrl
-            });
-        }
-
-        return results;
+  private static String buildOutreachNote(
+    String prefix,
+    String eventName,
+    String qualification,
+    String yearsOfExperience
+  ) {
+    String note = prefix + ': ' + eventName;
+    if (String.isNotBlank(qualification)) {
+      note += ' | Qualification: ' + qualification;
     }
+    if (String.isNotBlank(yearsOfExperience)) {
+      note += ' | Experience: ' + yearsOfExperience + ' yrs';
+    }
+    return note;
+  }
+
+  private static void createWaitlistLead(
+    Map<String, Object> data,
+    String email,
+    Product2 selectedProduct,
+    Id ownerId,
+    Boolean isGuest
+  ) {
+    String note = buildOutreachNote(
+      'Waitlist event',
+      selectedProduct.Name,
+      getText(data, 'qualification'),
+      getText(data, 'yearsOfExperience')
+    );
+
+    DuplicateWarningInfo dupInfo = buildDuplicateWarning(email);
+
+    String firstName = getText(data, 'firstName');
+    String lastName = getText(data, 'lastName');
+    String company = getText(data, 'company');
+
+    Lead waitlistLead = new Lead(
+      OwnerId = ownerId != null ? ownerId : UserInfo.getUserId(),
+      FirstName = firstName,
+      LastName = lastName,
+      Email = email,
+      Phone = getText(data, 'phone'),
+      Company = String.isBlank(company)
+        ? (firstName + ' ' + lastName)
+        : company,
+      Title = getText(data, 'jobTitle'),
+      LeadSource = WAITLIST_LEAD_SOURCE,
+      Status = OPEN_LEAD_STATUS,
+      Event_Product__c = selectedProduct.Id,
+      Potential_Duplicate__c = dupInfo.isDuplicate,
+      Duplicate_Warning__c = dupInfo.warningText,
+      Description = note
+    );
+    Database.insert(
+      waitlistLead,
+      allowDuplicateDmlOptions(),
+      isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
+    );
+  }
+
+  /**
+   * Notifies open Event Waitlist leads when a seat reopens on a full upcoming event
+   * and marks notified leads as Working - Contacted to prevent duplicate alerts.
+   */
+  public static void notifyWaitlistSeatReopened(
+    Map<Id, Product2> reopenedProductsById
+  ) {
+    if (reopenedProductsById == null || reopenedProductsById.isEmpty()) {
+      return;
+    }
+
+    try {
+      List<Lead> waitlistLeads = [
+        SELECT Id, FirstName, Email, Event_Product__c
+        FROM Lead
+        WHERE
+          Event_Product__c IN :reopenedProductsById.keySet()
+          AND LeadSource = :WAITLIST_LEAD_SOURCE
+          AND Status = :OPEN_LEAD_STATUS
+          AND IsConverted = FALSE
+          AND Email != NULL
+        WITH SYSTEM_MODE
+        LIMIT 200
+      ];
+
+      if (waitlistLeads.isEmpty()) {
+        return;
+      }
+
+      List<OrgWideEmailAddress> owes = [
+        SELECT Id
+        FROM OrgWideEmailAddress
+        WHERE Address = 'workevoqdipak@gmail.com'
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+      Id oweaId = owes.isEmpty() ? null : owes[0].Id;
+      String portalUrl = getPortalBaseUrl();
+
+      List<Messaging.SingleEmailMessage> mails = new List<Messaging.SingleEmailMessage>();
+      List<Lead> leadsToUpdate = new List<Lead>();
+
+      for (Lead wl : waitlistLeads) {
+        Product2 prod = reopenedProductsById.get(wl.Event_Product__c);
+        if (prod == null || String.isBlank(wl.Email)) {
+          continue;
+        }
+
+        String greeting = String.isBlank(wl.FirstName) ? 'there' : wl.FirstName;
+        String eventDate = prod.Start_DateTime__c != null
+          ? prod.Start_DateTime__c.format(
+              'MMMM dd, yyyy hh:mm a',
+              'Asia/Kolkata'
+            ) + ' IST'
+          : 'TBC';
+        String portalLine = String.isNotBlank(portalUrl)
+          ? '\n\nReserve your seat now on CloudMeet: ' + portalUrl
+          : '';
+
+        String plainBody =
+          'Hi ' +
+          greeting +
+          ',\n\n' +
+          'Good news! A seat has just reopened for ' +
+          prod.Name +
+          '.\n\n' +
+          'Date and Time: ' +
+          eventDate +
+          '\n' +
+          'Seats Remaining: ' +
+          Integer.valueOf(prod.Remaining_Seats__c) +
+          portalLine +
+          '\n\n' +
+          'Spots fill quickly on a first-come, first-served basis.\n\n' +
+          'Warm regards,\n' +
+          'The CloudMeet Team';
+
+        String ctaBlock = String.isNotBlank(portalUrl)
+          ? '<p style="margin:20px 0;"><a href="' +
+            portalUrl.escapeHtml4() +
+            '" ' +
+            'style="display:inline-block;background:#4671B7;color:#ffffff;text-decoration:none;' +
+            'padding:11px 20px;border-radius:8px;font-weight:600;">Reserve Seat on CloudMeet</a></p>'
+          : '';
+
+        String htmlBody =
+          '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#333333;line-height:1.6;">' +
+          '<div style="background:#4671B7;color:#ffffff;padding:22px 24px;border-radius:12px 12px 0 0;">' +
+          '<p style="margin:0 0 4px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#E0F2FE;font-weight:700;">CloudMeet Waitlist</p>' +
+          '<h2 style="margin:0;font-size:20px;">A Seat Just Reopened!</h2>' +
+          '</div>' +
+          '<div style="padding:24px;border:1px solid #E5E7EB;border-top:none;border-radius:0 0 12px 12px;background:#ffffff;">' +
+          '<p style="margin:0 0 12px;">Hi ' +
+          greeting.escapeHtml4() +
+          ',</p>' +
+          '<p style="margin:0 0 14px;">A spot just became available for <strong>' +
+          prod.Name.escapeHtml4() +
+          '</strong>.</p>' +
+          '<p style="margin:0 0 6px;"><strong>Date &amp; Time:</strong> ' +
+          eventDate.escapeHtml4() +
+          '</p>' +
+          '<p style="margin:0 0 14px;"><strong>Available Seats:</strong> ' +
+          Integer.valueOf(prod.Remaining_Seats__c) +
+          '</p>' +
+          ctaBlock +
+          '<p style="margin:0 0 14px;">Seats are allocated on a first-come, first-served basis.</p>' +
+          '<p style="margin:0;color:#6B7280;">Warm regards,<br/>The CloudMeet Team</p>' +
+          '</div></div>';
+
+        Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+        mail.setToAddresses(new List<String>{ wl.Email });
+        mail.setSubject('Seat available: ' + prod.Name);
+        mail.setPlainTextBody(plainBody);
+        mail.setHtmlBody(htmlBody);
+        if (oweaId != null) {
+          mail.setOrgWideEmailAddressId(oweaId);
+        }
+        mails.add(mail);
+
+        leadsToUpdate.add(new Lead(Id = wl.Id, Status = CONTACTED_LEAD_STATUS));
+      }
+
+      if (!mails.isEmpty()) {
+        Messaging.SendEmailResult[] results = Messaging.sendEmail(mails, false);
+        for (Messaging.SendEmailResult res : results) {
+          if (!res.isSuccess()) {
+            for (Messaging.SendEmailError err : res.getErrors()) {
+              System.debug(
+                LoggingLevel.ERROR,
+                'Waitlist alert email error: ' + err.getMessage()
+              );
+            }
+          }
+        }
+        logSaveErrors(
+          'Waitlist lead status update',
+          Database.update(leadsToUpdate, false, AccessLevel.SYSTEM_MODE)
+        );
+      }
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Waitlist seat alert failed: ' + ex.getMessage()
+      );
+    }
+  }
+
+  /**
+   * Option B: Creates one unconverted 'VIP Rejected' Lead per rejected VIP
+   * Opportunity, flagged with soft duplicate warning metadata. Never rolls back
+   * VIP rejection on error.
+   */
+  public static void createLeadsForRejectedVIPs(
+    List<Opportunity> rejectedOpps
+  ) {
+    if (rejectedOpps == null || rejectedOpps.isEmpty()) {
+      return;
+    }
+
+    try {
+      Set<Id> oppIds = new Set<Id>();
+      for (Opportunity opp : rejectedOpps) {
+        if (opp.Id != null) {
+          oppIds.add(opp.Id);
+        }
+      }
+      if (oppIds.isEmpty()) {
+        return;
+      }
+
+      List<Opportunity> detailedOpps = [
+        SELECT
+          Id,
+          Attendee__c,
+          Attendee__r.FirstName,
+          Attendee__r.LastName,
+          Attendee__r.Email,
+          Attendee__r.Phone,
+          Attendee__r.Title,
+          Attendee__r.Account.Name,
+          Event_Product__c,
+          Event_Product__r.Name,
+          Event_Product__r.CreatedById,
+          Submitted_Company__c,
+          Submitted_Job_Title__c,
+          Qualification__c,
+          Years_of_Experience__c
+        FROM Opportunity
+        WHERE Id IN :oppIds AND Attendee__c != NULL
+        WITH SYSTEM_MODE
+      ];
+
+      if (detailedOpps.isEmpty()) {
+        return;
+      }
+
+      Set<String> emails = new Set<String>();
+      Set<Id> creatorIds = new Set<Id>();
+      for (Opportunity opp : detailedOpps) {
+        if (String.isNotBlank(opp.Attendee__r.Email)) {
+          emails.add(opp.Attendee__r.Email.trim().toLowerCase());
+        }
+        if (
+          opp.Event_Product__r != null &&
+          opp.Event_Product__r.CreatedById != null
+        ) {
+          creatorIds.add(opp.Event_Product__r.CreatedById);
+        }
+      }
+      if (emails.isEmpty()) {
+        return;
+      }
+
+      Map<Id, User> activeCreators = creatorIds.isEmpty()
+        ? new Map<Id, User>()
+        : new Map<Id, User>(
+            [
+              SELECT Id
+              FROM User
+              WHERE
+                Id IN :creatorIds
+                AND IsActive = TRUE
+                AND UserType = 'Standard'
+                AND Profile.UserLicense.Name = 'Salesforce'
+              WITH SYSTEM_MODE
+            ]
+          );
+
+      Id fallbackOwnerId = resolveInternalOwnerId(null);
+      Map<String, DuplicateWarningInfo> warningsByEmail = buildDuplicateWarnings(
+        emails
+      );
+      Database.DmlOptions dmlOpts = allowDuplicateDmlOptions();
+      dmlOpts.optAllOrNone = false;
+      List<Lead> leadsToInsert = new List<Lead>();
+
+      for (Opportunity opp : detailedOpps) {
+        if (opp.Attendee__r == null || String.isBlank(opp.Attendee__r.Email)) {
+          continue;
+        }
+        String email = opp.Attendee__r.Email.trim().toLowerCase();
+        String eventName = opp.Event_Product__r != null
+          ? opp.Event_Product__r.Name
+          : 'Event';
+        String qualification = opp.Qualification__c;
+        String experience = opp.Years_of_Experience__c != null
+          ? String.valueOf(opp.Years_of_Experience__c.stripTrailingZeros())
+          : '';
+        String note = buildOutreachNote(
+          'VIP request rejected',
+          eventName,
+          qualification,
+          experience
+        );
+
+        Id creatorId = opp.Event_Product__r != null
+          ? opp.Event_Product__r.CreatedById
+          : null;
+        Id leadOwnerId = (creatorId != null &&
+          activeCreators.containsKey(creatorId))
+          ? creatorId
+          : (fallbackOwnerId != null ? fallbackOwnerId : UserInfo.getUserId());
+
+        String firstName = opp.Attendee__r.FirstName;
+        String lastName = String.isBlank(opp.Attendee__r.LastName)
+          ? 'Attendee'
+          : opp.Attendee__r.LastName;
+        String company = String.isNotBlank(opp.Submitted_Company__c)
+          ? opp.Submitted_Company__c
+          : (opp.Attendee__r.Account != null &&
+              String.isNotBlank(opp.Attendee__r.Account.Name))
+              ? opp.Attendee__r.Account.Name
+              : ((String.isBlank(firstName) ? '' : firstName + ' ') + lastName)
+                  .trim();
+        String title = String.isNotBlank(opp.Submitted_Job_Title__c)
+          ? opp.Submitted_Job_Title__c
+          : opp.Attendee__r.Title;
+
+        DuplicateWarningInfo dupInfo = warningsByEmail.get(email);
+        Lead rejectedLead = new Lead(
+          OwnerId = leadOwnerId,
+          FirstName = firstName,
+          LastName = lastName,
+          Email = email,
+          Phone = opp.Attendee__r.Phone,
+          Company = company.left(255),
+          Title = String.isBlank(title) ? null : title.left(128),
+          LeadSource = VIP_REJECTED_LEAD_SOURCE,
+          Status = OPEN_LEAD_STATUS,
+          Event_Product__c = opp.Event_Product__c,
+          Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+          Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null,
+          Description = note
+        );
+        leadsToInsert.add(rejectedLead);
+      }
+
+      if (!leadsToInsert.isEmpty()) {
+        logSaveErrors(
+          'Rejected VIP Lead insert',
+          Database.insert(leadsToInsert, dmlOpts, AccessLevel.SYSTEM_MODE)
+        );
+      }
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Rejected VIP Lead creation failed: ' + ex.getMessage()
+      );
+    }
+  }
+
+  public static void addContactsToOutreachCampaign(Set<Id> contactIds) {
+    if (contactIds == null || contactIds.isEmpty()) {
+      return;
+    }
+
+    try {
+      List<Campaign> campaigns = [
+        SELECT Id
+        FROM Campaign
+        WHERE Name = :OUTREACH_CAMPAIGN_NAME AND IsActive = TRUE
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+
+      Id campaignId;
+      if (!campaigns.isEmpty()) {
+        campaignId = campaigns[0].Id;
+      } else {
+        List<Campaign> inactiveMatches = [
+          SELECT Id, IsActive
+          FROM Campaign
+          WHERE Name = :OUTREACH_CAMPAIGN_NAME
+          WITH SYSTEM_MODE
+          LIMIT 1
+        ];
+        if (!inactiveMatches.isEmpty()) {
+          campaignId = inactiveMatches[0].Id;
+        } else {
+          Campaign outreach = new Campaign(
+            Name = OUTREACH_CAMPAIGN_NAME,
+            IsActive = true,
+            Status = 'In Progress',
+            Type = 'Email',
+            OwnerId = resolveMarketingOwnerId()
+          );
+          Database.insert(outreach, AccessLevel.SYSTEM_MODE);
+          campaignId = outreach.Id;
+        }
+      }
+
+      Set<Id> alreadyMembers = new Set<Id>();
+      for (CampaignMember cm : [
+        SELECT ContactId
+        FROM CampaignMember
+        WHERE CampaignId = :campaignId AND ContactId IN :contactIds
+        WITH SYSTEM_MODE
+      ]) {
+        alreadyMembers.add(cm.ContactId);
+      }
+
+      List<CampaignMember> toInsert = new List<CampaignMember>();
+      for (Id cId : contactIds) {
+        if (cId != null && !alreadyMembers.contains(cId)) {
+          toInsert.add(
+            new CampaignMember(CampaignId = campaignId, ContactId = cId)
+          );
+        }
+      }
+
+      if (!toInsert.isEmpty()) {
+        logSaveErrors(
+          'CampaignMember insert',
+          Database.insert(toInsert, false, AccessLevel.SYSTEM_MODE)
+        );
+      }
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Outreach campaign sync failed: ' + ex.getMessage()
+      );
+    }
+  }
+
+  private static void logSaveErrors(
+    String context,
+    Database.SaveResult[] results
+  ) {
+    for (Database.SaveResult sr : results) {
+      if (!sr.isSuccess()) {
+        for (Database.Error err : sr.getErrors()) {
+          System.debug(
+            LoggingLevel.ERROR,
+            context + ' error: ' + err.getMessage()
+          );
+        }
+      }
+    }
+  }
+
+  private static Id resolveMarketingOwnerId() {
+    List<User> organizers = [
+      SELECT Id
+      FROM User
+      WHERE
+        IsActive = TRUE
+        AND UserType = 'Standard'
+        AND UserPermissionsMarketingUser = TRUE
+        AND Profile.Name = 'Event_Organizer'
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (!organizers.isEmpty()) {
+      return organizers[0].Id;
+    }
+
+    List<User> admins = [
+      SELECT Id
+      FROM User
+      WHERE
+        IsActive = TRUE
+        AND UserType = 'Standard'
+        AND UserPermissionsMarketingUser = TRUE
+        AND Profile.Name = 'System Administrator'
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (!admins.isEmpty()) {
+      return admins[0].Id;
+    }
+
+    return resolveInternalOwnerId(null);
+  }
+
+  // ==========================================
+  // 5. FIND OR CREATE CONTACT
+  // ==========================================
+
+  public static Contact createLeadAndConvert(
+    Map<String, Object> data,
+    String email,
+    Id productId,
+    Id ownerId,
+    DuplicateWarningInfo dupInfo,
+    Boolean isGuest
+  ) {
+    String firstName = getText(data, 'firstName');
+    String lastName = getText(data, 'lastName');
+    String company = getText(data, 'company');
+
+    Lead candidate = new Lead(
+      OwnerId = ownerId,
+      FirstName = firstName,
+      LastName = lastName,
+      Email = email,
+      Phone = getText(data, 'phone'),
+      Company = String.isBlank(company)
+        ? (firstName + ' ' + lastName)
+        : company,
+      Title = getText(data, 'jobTitle'),
+      Event_Product__c = productId,
+      Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
+      Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null
+    );
+    if (!isGuest && !Schema.sObjectType.Lead.isCreateable()) {
+      throw new AuraHandledException(
+        'Insufficient permissions to create Lead.'
+      );
+    }
+    AccessLevel mode = isGuest
+      ? AccessLevel.SYSTEM_MODE
+      : AccessLevel.USER_MODE;
+    Database.insert(candidate, allowDuplicateDmlOptions(), mode);
+
+    List<LeadStatus> convertedStatuses = [
+      SELECT MasterLabel
+      FROM LeadStatus
+      WHERE IsConverted = TRUE
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+
+    Database.LeadConvert conversion = new Database.LeadConvert();
+    conversion.setLeadId(candidate.Id);
+    conversion.setConvertedStatus(convertedStatuses[0].MasterLabel);
+    conversion.setOwnerId(ownerId);
+    conversion.setDoNotCreateOpportunity(true);
+    conversion.setSendNotificationEmail(false);
+    conversion.setBypassAccountDedupeCheck(true);
+    conversion.setBypassContactDedupeCheck(true);
+
+    Database.LeadConvertResult result = Database.convertLead(
+      conversion,
+      false,
+      isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
+    );
+
+    if (!result.isSuccess()) {
+      String errDetail = result.getErrors().isEmpty()
+        ? 'Unknown conversion error'
+        : result.getErrors()[0].getStatusCode() +
+          ': ' +
+          result.getErrors()[0].getMessage();
+      System.debug(LoggingLevel.ERROR, 'Lead conversion failed: ' + errDetail);
+      String msg = Test.isRunningTest()
+        ? 'Unable to process the attendee record (' + errDetail + ').'
+        : 'Unable to process the attendee record.';
+      AuraHandledException ahe = new AuraHandledException(msg);
+      ahe.setMessage(msg);
+      throw ahe;
+    }
+
+    return [
+      SELECT Id, AccountId
+      FROM Contact
+      WHERE Id = :result.getContactId()
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+  }
+
+  private static String getText(Map<String, Object> data, String key) {
+    Object value = data.get(key);
+    return value == null ? '' : String.valueOf(value).trim();
+  }
+
+  /**
+   * @description Privacy-safe registration status lookup for portal visitors.
+   *              Requires Email AND either Booking Reference (e.g. BOOK-0031) or Last Name
+   *              so strangers cannot look up bookings by email alone.
+   */
+  @AuraEnabled
+  public static List<Map<String, Object>> lookupRegistration(
+    String email,
+    String verification
+  ) {
+    String normalizedEmail = String.isNotBlank(email)
+      ? email.trim().toLowerCase()
+      : '';
+    String token = String.isNotBlank(verification) ? verification.trim() : '';
+
+    if (String.isBlank(normalizedEmail) || String.isBlank(token)) {
+      throw new AuraHandledException(
+        'Please enter both your Email and Booking Reference (or Last Name).'
+      );
+    }
+
+    List<Map<String, Object>> results = new List<Map<String, Object>>();
+    String tokenLower = token.toLowerCase();
+
+    // 1. Confirmed / Approved / Pending / Rejected Opportunities matching Email + (BookingRef or LastName)
+    for (Opportunity opp : [
+      SELECT
+        Booking_Reference__c,
+        StageName,
+        Payment_Status__c,
+        Checked_In__c,
+        Attendee__r.LastName,
+        Event_Product__r.Name,
+        Event_Product__r.Start_DateTime__c,
+        CreatedDate
+      FROM Opportunity
+      WHERE Attendee__r.Email = :normalizedEmail AND Event_Product__c != NULL
+      WITH SYSTEM_MODE
+      ORDER BY CreatedDate DESC
+      LIMIT 25
+    ]) {
+      Boolean refMatches =
+        String.isNotBlank(opp.Booking_Reference__c) &&
+        opp.Booking_Reference__c.equalsIgnoreCase(token);
+      Boolean nameMatches =
+        String.isNotBlank(opp.Attendee__r?.LastName) &&
+        opp.Attendee__r.LastName.trim().toLowerCase() == tokenLower;
+
+      if (!refMatches && !nameMatches) {
+        continue;
+      }
+
+      String tone = 'info';
+      if (opp.StageName == 'Confirmed' || opp.StageName == 'Approved') {
+        tone = 'success';
+      } else if (opp.StageName == 'Pending Approval') {
+        tone = 'vip';
+      } else if (
+        opp.StageName == 'Rejected' ||
+        opp.StageName == 'Closed Lost'
+      ) {
+        tone = 'error';
+      }
+
+      results.add(
+        new Map<String, Object>{
+          'id' => opp.Id,
+          'eventName' => opp.Event_Product__r?.Name,
+          'eventDate' => opp.Event_Product__r?.Start_DateTime__c != null
+            ? opp.Event_Product__r.Start_DateTime__c.format(
+                'MMM dd, yyyy hh:mm a',
+                'Asia/Kolkata'
+              ) + ' IST'
+            : 'TBC',
+          'bookingReference' => opp.Booking_Reference__c,
+          'statusLabel' => opp.StageName == 'Approved'
+            ? 'VIP Approved'
+            : opp.StageName,
+          'statusTone' => tone,
+          'paymentStatus' => opp.Payment_Status__c,
+          'checkedIn' => opp.Checked_In__c == true,
+          'paymentUrl' => null
+        }
+      );
+    }
+
+    // 2. Active pre-conversion Leads (Pending Payment, Pending VIP Approval, VIP Approved - Awaiting Payment, Waitlist)
+    for (Lead l : [
+      SELECT
+        Id,
+        LastName,
+        Status,
+        LeadSource,
+        Is_VIP_Request__c,
+        Payment_URL__c,
+        Event_Product__r.Name,
+        Event_Product__r.Start_DateTime__c,
+        CreatedDate
+      FROM Lead
+      WHERE
+        Email = :normalizedEmail
+        AND IsConverted = FALSE
+        AND Event_Product__c != NULL
+        AND (LastName = :token
+        OR Status IN (
+          'Pending Payment',
+          'Pending VIP Approval',
+          'VIP Approved - Awaiting Payment'
+        ))
+      WITH SYSTEM_MODE
+      ORDER BY CreatedDate DESC
+      LIMIT 10
+    ]) {
+      if (
+        String.isBlank(l.LastName) ||
+        l.LastName.trim().toLowerCase() != tokenLower
+      ) {
+        continue;
+      }
+
+      String tone = 'warning';
+      if (
+        l.Status == 'Pending VIP Approval' ||
+        l.Status == 'VIP Approved - Awaiting Payment'
+      ) {
+        tone = 'vip';
+      } else if (
+        l.LeadSource == 'VIP Rejected' ||
+        l.Status == 'Closed - Not Converted'
+      ) {
+        tone = 'error';
+      }
+
+      String payUrl = (l.Status == 'Pending Payment' ||
+        l.Status == 'VIP Approved - Awaiting Payment')
+        ? l.Payment_URL__c
+        : null;
+
+      results.add(
+        new Map<String, Object>{
+          'id' => l.Id,
+          'eventName' => l.Event_Product__r?.Name,
+          'eventDate' => l.Event_Product__r?.Start_DateTime__c != null
+            ? l.Event_Product__r.Start_DateTime__c.format(
+                'MMM dd, yyyy hh:mm a',
+                'Asia/Kolkata'
+              ) + ' IST'
+            : 'TBC',
+          'bookingReference' => l.Is_VIP_Request__c ? 'VIP Request' : 'Pending',
+          'statusLabel' => l.Status,
+          'statusTone' => tone,
+          'paymentStatus' => payUrl != null ? 'Awaiting Payment' : null,
+          'checkedIn' => false,
+          'paymentUrl' => payUrl
+        }
+      );
+    }
+
+    return results;
+  }
 }
