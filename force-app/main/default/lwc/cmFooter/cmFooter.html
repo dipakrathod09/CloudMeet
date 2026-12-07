@@ -1,0 +1,35 @@
+<template>
+    <footer class="cm-footer">
+        <div class="cm-footer-inner">
+            <div class="cm-footer-brand">
+                <div class="cm-footer-logo-row">
+                    <img src={logoUrl} alt="CloudMeet logo" class="cm-footer-logo" />
+                    <span class="cm-footer-name">CloudMeet</span>
+                </div>
+                <p class="cm-footer-tagline">Discover. Register. Connect.</p>
+                <p class="cm-footer-desc">
+                    Calm, modern event discovery, registration, and instant pass delivery built on Salesforce.
+                </p>
+            </div>
+
+            <div class="cm-footer-cols">
+                <div class="cm-footer-col">
+                    <h4>Platform</h4>
+                    <a href="#events-top" data-target="events" onclick={handleNavClick}>Explore Events</a>
+                    <a href="#track-registration" data-target="track" onclick={handleNavClick}>Track Registration</a>
+                </div>
+                <div class="cm-footer-col">
+                    <h4>Support</h4>
+                    <a href="/eventsvforcesite/apex/EventInquiry" target="_blank" rel="noopener noreferrer">
+                        Group &amp; General Inquiries
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="cm-footer-bottom">
+            <span>&copy; {currentYear} CloudMeet. All rights reserved.</span>
+            <span>Built on Salesforce</span>
+        </div>
+    </footer>
+</template>

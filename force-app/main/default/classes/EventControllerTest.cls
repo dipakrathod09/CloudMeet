@@ -994,4 +994,32 @@ private class EventControllerTest {
         );
         System.assertEquals(5, getRemainingSeats(eventRecord.Id));
     }
+
+    @IsTest
+    static void testLookupRegistration() {
+        Product2 ev = createEvent('CloudMeet Lookup Event', 5, true, false, System.now().addDays(5));
+        EventController.registerCandidate(createPayload(ev.Id, 'lookup.guest@example.com'));
+
+        Opportunity opp = [
+            SELECT Booking_Reference__c
+            FROM Opportunity
+            WHERE Attendee__r.Email = 'lookup.guest@example.com'
+            LIMIT 1
+        ];
+
+        Test.startTest();
+        List<Map<String, Object>> byRef = PublicRegistrationService.lookupRegistration(
+            'lookup.guest@example.com',
+            opp.Booking_Reference__c
+        );
+        List<Map<String, Object>> wrongCode = PublicRegistrationService.lookupRegistration(
+            'lookup.guest@example.com',
+            'WRONG-REF'
+        );
+        Test.stopTest();
+
+        System.assertEquals(1, byRef.size(), 'Matching email + booking ref should return 1 registration');
+        System.assertEquals('Confirmed', byRef[0].get('statusLabel'));
+        System.assertEquals(0, wrongCode.size(), 'Wrong verification token must not expose registration');
+    }
 }

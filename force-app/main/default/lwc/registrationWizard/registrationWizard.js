@@ -5,6 +5,7 @@ import registerCandidate        from '@salesforce/apex/EventController.registerC
 import getRegisteredEventIds    from '@salesforce/apex/PublicRegistrationService.getRegisteredEventIds';
 import getPendingPaymentByEmail from '@salesforce/apex/PublicRegistrationService.getPendingPaymentByEmail';
 import getPaymentStatus         from '@salesforce/apex/EventController.getPaymentStatus';
+import lookupRegistration       from '@salesforce/apex/PublicRegistrationService.lookupRegistration';
 import { refreshApex }          from '@salesforce/apex';
 import isGuest                  from '@salesforce/user/isGuest';
 
@@ -74,6 +75,7 @@ export default class RegistrationWizard extends LightningElement {
 
     // ── State ─────────────────────────────────────────────────────────────────
 
+    mode = 'register'; // 'register' | 'track'
     step = 1;
 
     @track form = { ...INITIAL_FORM };
@@ -107,6 +109,14 @@ export default class RegistrationWizard extends LightningElement {
     successEventDate = '';
     successBookingRef = '';
 
+    // Track registration lookup state
+    lookupEmail = '';
+    lookupToken = '';
+    lookupError = '';
+    isLookingUp = false;
+    hasLookupSubmitted = false;
+    lookupResults = [];
+
 
     // ── Dropdown option lists ──────────────────────────────────────────────────
 
@@ -120,6 +130,9 @@ export default class RegistrationWizard extends LightningElement {
     connectedCallback() {
         this._boundCaptchaHandler = this.handleCaptchaMessage.bind(this);
         window.addEventListener('message', this._boundCaptchaHandler);
+
+        this._boundNavHandler = this.handleExternalNavigation.bind(this);
+        window.addEventListener('cmnavigate', this._boundNavHandler);
 
         const params = new URLSearchParams(window.location.search);
         const razorpayLinkId = params.get('razorpay_payment_link_id');
@@ -135,6 +148,41 @@ export default class RegistrationWizard extends LightningElement {
         if (this._boundCaptchaHandler) {
             window.removeEventListener('message', this._boundCaptchaHandler);
         }
+        if (this._boundNavHandler) {
+            window.removeEventListener('cmnavigate', this._boundNavHandler);
+        }
+    }
+
+    handleExternalNavigation(event) {
+        const target = event?.detail?.view;
+        if (target === 'track') {
+            this.openTrackMode();
+        } else if (target === 'events') {
+            this.openRegisterMode();
+            this.scrollToEvents();
+        }
+    }
+
+    scrollToEvents() {
+        this.mode = 'register';
+        const el = this.template.querySelector('#events-top');
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+
+    openTrackMode() {
+        this.mode = 'track';
+        this.lookupError = '';
+        if (this.form.email && !this.lookupEmail) {
+            this.lookupEmail = this.form.email;
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    openRegisterMode() {
+        this.mode = 'register';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     get showRecaptcha() {
@@ -171,9 +219,57 @@ export default class RegistrationWizard extends LightningElement {
     }
 
 
+    // ── Track Registration Lookup ─────────────────────────────────────────────
+
+    handleLookupEmailChange(event) {
+        this.lookupEmail = event.detail.value;
+        this.lookupError = '';
+    }
+
+    handleLookupTokenChange(event) {
+        this.lookupToken = event.detail.value;
+        this.lookupError = '';
+    }
+
+    async handleLookupSubmit() {
+        const email = (this.lookupEmail || '').trim().toLowerCase();
+        const token = (this.lookupToken || '').trim();
+        if (!email || !token) {
+            this.lookupError = 'Please enter both your Email Address and Booking Reference (or Last Name).';
+            return;
+        }
+
+        this.isLookingUp = true;
+        this.lookupError = '';
+        this.hasLookupSubmitted = false;
+        try {
+            const rows = await lookupRegistration({ email, verification: token });
+            this.lookupResults = (rows || []).map(row => ({
+                ...row,
+                badgeClass: `status ${this.mapToneToClass(row.statusTone)}`
+            }));
+            this.hasLookupSubmitted = true;
+        } catch (err) {
+            this.lookupError = err?.body?.message || 'Unable to check registration status right now.';
+            this.lookupResults = [];
+        } finally {
+            this.isLookingUp = false;
+        }
+    }
+
+    mapToneToClass(tone) {
+        if (tone === 'success') return 'available';
+        if (tone === 'vip')     return 'vip';
+        if (tone === 'error')   return 'full';
+        if (tone === 'warning') return 'vip';
+        return 'registered';
+    }
+
+
     // ── Payment status polling ────────────────────────────────────────────────
 
     async checkPaymentStatus(paymentLinkId) {
+        this.mode = 'register';
         this.pollingPaymentStatus = true;
         this.message = 'Verifying your payment...';
         this.messageType = 'info';
@@ -241,7 +337,9 @@ export default class RegistrationWizard extends LightningElement {
     // ── Computed getters ──────────────────────────────────────────────────────
 
     get isGuestUser() { return isGuest; }
-    get showForm()    { return !this.isComplete; }
+    get isTrackMode() { return this.mode === 'track'; }
+    get showHero()    { return this.mode === 'register' && this.step === 1 && !this.isComplete; }
+    get showForm()    { return this.mode === 'register' && !this.isComplete; }
     get currentStep() { return String(this.step); }
     get isStepOne()   { return this.showForm && this.step === 1; }
     get isStepTwo()   { return this.showForm && this.step === 2; }
@@ -320,6 +418,13 @@ export default class RegistrationWizard extends LightningElement {
         return Boolean(this.successEventName || this.successBookingRef);
     }
 
+    get successBadgeIconClass() {
+        const positive = this.resultStatus === 'Confirmed' ||
+            this.resultStatus === 'WAITLIST_ADDED' ||
+            (this.resultStatus === 'REQUEST_RECEIVED' && this.submittedRequestType === 'WAITLIST');
+        return positive ? 'success-icon-ring positive' : 'success-icon-ring pending';
+    }
+
 
     // ── Event cards ───────────────────────────────────────────────────────────
 
@@ -393,9 +498,15 @@ export default class RegistrationWizard extends LightningElement {
             if (!q) return true;
             return (
                 (ev.Name || '').toLowerCase().includes(q) ||
+                (ev.Family || '').toLowerCase().includes(q) ||
                 (ev.Description || '').toLowerCase().includes(q)
             );
         });
+    }
+
+    get filteredCountLabel() {
+        const count = this.filteredEvents.length;
+        return `${count} ${count === 1 ? 'event' : 'events'}`;
     }
 
     get hasFilteredEvents() {
@@ -435,7 +546,7 @@ export default class RegistrationWizard extends LightningElement {
         let valid = true;
 
         inputs.forEach(input => {
-            if (!input.dataset.field) return; // skip search input
+            if (!input.dataset.field) return;
             input.setCustomValidity('');
 
             const val = typeof input.value === 'string'
@@ -492,7 +603,6 @@ export default class RegistrationWizard extends LightningElement {
         if (this.step === 2) {
             if (!this.validateCurrentStep()) return;
 
-            // Check duplicate registration once email is provided
             this.isCheckingDuplicate = true;
             try {
                 const regIds = await getRegisteredEventIds({
@@ -635,19 +745,19 @@ export default class RegistrationWizard extends LightningElement {
                     break;
 
                 case 'CAPTCHA_FAILED':
-                    this.message     = 'CAPTCHA verification failed. Please complete the "I\'m not a robot" check and try again.';
+                    this.message     = 'CAPTCHA verification failed. Please complete the security check and try again.';
                     this.messageType = 'error';
                     this.resetCaptcha();
                     break;
 
                 default:
-                    this.message     = 'An unexpected error occurred. Please contact the event administrator.';
+                    this.message     = 'An unexpected error occurred. Please contact the CloudMeet team.';
                     this.messageType = 'error';
             }
 
         } catch (error) {
             this.message = this.isGuestUser
-                ? 'Registration could not be processed. Please try again or contact the event organizer.'
+                ? 'Registration could not be processed. Please try again or contact the CloudMeet team.'
                 : (error?.body?.message || 'Registration could not be processed. Please try again.');
             this.messageType = 'error';
 
@@ -655,7 +765,7 @@ export default class RegistrationWizard extends LightningElement {
             try {
                 if (this.wiredEventsResult) await refreshApex(this.wiredEventsResult);
             } catch (_) {
-                // refresh failure doesn't invalidate the registration result
+                // refresh failure doesn't invalidate result
             } finally {
                 if (!this.pollingPaymentStatus) {
                     this.isSubmitting = false;
@@ -726,10 +836,10 @@ export default class RegistrationWizard extends LightningElement {
             if (this.submittedRequestType === 'WAITLIST') {
                 return 'This event is currently full. We\'ve saved your details and will contact you when new events open.';
             }
-            return 'Your registration has been received! Check your email for your confirmation and QR Entry Pass.';
+            return 'Your registration has been received! Check your email for your confirmation and CloudMeet QR Entry Pass.';
         }
         if (this.resultStatus === 'Confirmed') {
-            return 'Your seat has been reserved. Your confirmation and QR Entry Pass have been sent to your email.';
+            return 'Your seat has been reserved. Your confirmation and CloudMeet QR Entry Pass have been sent to your email.';
         }
         if (this.resultStatus === 'WAITLIST_ADDED') {
             return 'This event is currently full. We\'ve saved your details and will contact you when new events open.';
@@ -752,6 +862,7 @@ export default class RegistrationWizard extends LightningElement {
     // ── Reset ─────────────────────────────────────────────────────────────────
 
     async resetForm() {
+        this.mode                 = 'register';
         this.form                 = { ...this.form, eventId: '' };
         this.step                 = 1;
         this.isComplete           = false;

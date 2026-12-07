@@ -1,0 +1,9 @@
+CloudMeet Brand Static Resource Licenses
+
+1. Fonts (Fontsource Variable WOFF2 builds):
+   - Manrope Variable: SIL Open Font License 1.1 (OFL-1.1)
+   - DM Sans Variable: SIL Open Font License 1.1 (OFL-1.1)
+   - JetBrains Mono Variable: SIL Open Font License 1.1 (OFL-1.1)
+
+2. Icons:
+   - Inline UI icons follow Lucide outline style (ISC License).

@@ -173,6 +173,7 @@ public without sharing class PublicRegistrationService {
         return [
             SELECT Id,
                    Name,
+                   Family,
                    Description,
                    Start_DateTime__c,
                    Max_Seats__c,
@@ -1280,5 +1281,125 @@ public without sharing class PublicRegistrationService {
     private static String getText(Map<String, Object> data, String key) {
         Object value = data.get(key);
         return value == null ? '' : String.valueOf(value).trim();
+    }
+
+    /**
+     * @description Privacy-safe registration status lookup for portal visitors.
+     *              Requires Email AND either Booking Reference (e.g. BOOK-0031) or Last Name
+     *              so strangers cannot look up bookings by email alone.
+     */
+    @AuraEnabled
+    public static List<Map<String, Object>> lookupRegistration(String email, String verification) {
+        String normalizedEmail = String.isNotBlank(email) ? email.trim().toLowerCase() : '';
+        String token = String.isNotBlank(verification) ? verification.trim() : '';
+
+        if (String.isBlank(normalizedEmail) || String.isBlank(token)) {
+            throw new AuraHandledException('Please enter both your Email and Booking Reference (or Last Name).');
+        }
+
+        List<Map<String, Object>> results = new List<Map<String, Object>>();
+        String tokenLower = token.toLowerCase();
+
+        // 1. Confirmed / Approved / Pending / Rejected Opportunities matching Email + (BookingRef or LastName)
+        for (Opportunity opp : [
+            SELECT Booking_Reference__c,
+                   StageName,
+                   Payment_Status__c,
+                   Checked_In__c,
+                   Attendee__r.LastName,
+                   Event_Product__r.Name,
+                   Event_Product__r.Start_DateTime__c,
+                   CreatedDate
+            FROM Opportunity
+            WHERE Attendee__r.Email = :normalizedEmail
+              AND Event_Product__c != NULL
+            WITH SYSTEM_MODE
+            ORDER BY CreatedDate DESC
+            LIMIT 25
+        ]) {
+            Boolean refMatches = String.isNotBlank(opp.Booking_Reference__c) &&
+                opp.Booking_Reference__c.equalsIgnoreCase(token);
+            Boolean nameMatches = String.isNotBlank(opp.Attendee__r?.LastName) &&
+                opp.Attendee__r.LastName.trim().toLowerCase() == tokenLower;
+
+            if (!refMatches && !nameMatches) {
+                continue;
+            }
+
+            String tone = 'info';
+            if (opp.StageName == 'Confirmed' || opp.StageName == 'Approved') {
+                tone = 'success';
+            } else if (opp.StageName == 'Pending Approval') {
+                tone = 'vip';
+            } else if (opp.StageName == 'Rejected' || opp.StageName == 'Closed Lost') {
+                tone = 'error';
+            }
+
+            results.add(new Map<String, Object>{
+                'id' => opp.Id,
+                'eventName' => opp.Event_Product__r?.Name,
+                'eventDate' => opp.Event_Product__r?.Start_DateTime__c != null
+                    ? opp.Event_Product__r.Start_DateTime__c.format('MMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
+                    : 'TBC',
+                'bookingReference' => opp.Booking_Reference__c,
+                'statusLabel' => opp.StageName == 'Approved' ? 'VIP Approved' : opp.StageName,
+                'statusTone' => tone,
+                'paymentStatus' => opp.Payment_Status__c,
+                'checkedIn' => opp.Checked_In__c == true,
+                'paymentUrl' => null
+            });
+        }
+
+        // 2. Active pre-conversion Leads (Pending Payment, Pending VIP Approval, VIP Approved - Awaiting Payment, Waitlist)
+        for (Lead l : [
+            SELECT Id,
+                   LastName,
+                   Status,
+                   LeadSource,
+                   Is_VIP_Request__c,
+                   Payment_URL__c,
+                   Event_Product__r.Name,
+                   Event_Product__r.Start_DateTime__c,
+                   CreatedDate
+            FROM Lead
+            WHERE Email = :normalizedEmail
+              AND IsConverted = FALSE
+              AND Event_Product__c != NULL
+              AND (LastName = :token OR Status IN ('Pending Payment', 'Pending VIP Approval', 'VIP Approved - Awaiting Payment'))
+            WITH SYSTEM_MODE
+            ORDER BY CreatedDate DESC
+            LIMIT 10
+        ]) {
+            if (String.isBlank(l.LastName) || l.LastName.trim().toLowerCase() != tokenLower) {
+                continue;
+            }
+
+            String tone = 'warning';
+            if (l.Status == 'Pending VIP Approval' || l.Status == 'VIP Approved - Awaiting Payment') {
+                tone = 'vip';
+            } else if (l.LeadSource == 'VIP Rejected' || l.Status == 'Closed - Not Converted') {
+                tone = 'error';
+            }
+
+            String payUrl = (l.Status == 'Pending Payment' || l.Status == 'VIP Approved - Awaiting Payment')
+                ? l.Payment_URL__c
+                : null;
+
+            results.add(new Map<String, Object>{
+                'id' => l.Id,
+                'eventName' => l.Event_Product__r?.Name,
+                'eventDate' => l.Event_Product__r?.Start_DateTime__c != null
+                    ? l.Event_Product__r.Start_DateTime__c.format('MMM dd, yyyy hh:mm a', 'Asia/Kolkata') + ' IST'
+                    : 'TBC',
+                'bookingReference' => l.Is_VIP_Request__c ? 'VIP Request' : 'Pending',
+                'statusLabel' => l.Status,
+                'statusTone' => tone,
+                'paymentStatus' => payUrl != null ? 'Awaiting Payment' : null,
+                'checkedIn' => false,
+                'paymentUrl' => payUrl
+            });
+        }
+
+        return results;
     }
 }
