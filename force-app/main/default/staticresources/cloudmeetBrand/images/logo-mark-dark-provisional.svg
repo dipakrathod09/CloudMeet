@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2006/svg" viewBox="0 0 40 40" width="40" height="40" fill="none" role="img" aria-label="CloudMeet provisional dark icon">
-  <path d="M11.5 31h18a7.5 7.5 0 0 0 1.3-14.88A10 10 0 0 0 11.4 13.7 7 7 0 0 0 11.5 31Z" fill="#60A5FA"/>
-  <rect x="13" y="16" width="14" height="11" rx="2.5" fill="#171717"/>
-  <path d="M16.5 14.2v3M23.5 14.2v3M13 19.5h14" stroke="#60A5FA" stroke-width="1.8" stroke-linecap="round"/>
-  <circle cx="17.5" cy="23.2" r="1.2" fill="#60A5FA"/>
-  <circle cx="22.5" cy="23.2" r="1.2" fill="#60A5FA"/>
-</svg>

@@ -63,8 +63,8 @@ export default class CmHeader extends LightningElement {
 
     get logoUrl() {
         return this.resolvedTheme === 'dark'
-            ? `${cloudmeetBrand}/images/logo-mark-dark-provisional.svg`
-            : `${cloudmeetBrand}/images/logo-mark-provisional.svg`;
+            ? `${cloudmeetBrand}/images/logo-dark.png`
+            : `${cloudmeetBrand}/images/logo-light.png`;
     }
 
     get isLight()  { return this.themePref === 'light'; }
