@@ -447,29 +447,95 @@ h2 {
     text-decoration: none;
 }
 
-.recaptcha-box {
-    margin-top: 20px;
-    padding: 14px 16px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
+/* ─── Security Verification Modal ────────────────────────────────────────── */
+
+.captcha-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.58);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 9000;
+}
+
+.captcha-modal {
+    width: min(460px, 100%);
+    max-height: 92vh;
+    background: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 24px 50px rgba(15, 23, 42, 0.25);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.captcha-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 22px;
+    background: linear-gradient(135deg, #0b192c, #0176d3);
+    color: #ffffff;
+}
+
+.captcha-eyebrow {
+    display: block;
+    font-size: 10px;
+    letter-spacing: 1.6px;
+    font-weight: 700;
+    color: #bfdbfe;
+    margin-bottom: 2px;
+}
+
+.captcha-modal-header h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.captcha-close {
+    background: rgba(255, 255, 255, 0.15);
+    border: none;
+    color: #ffffff;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.captcha-close:hover {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.captcha-modal-body {
+    padding: 16px 12px 12px;
+    overflow-y: auto;
     overflow-x: auto;
 }
 
-.recaptcha-label {
-    margin: 0 0 8px;
-    font-size: 12px;
-    font-weight: 600;
+.captcha-hint {
+    margin: 0 10px 6px;
+    font-size: 13px;
     color: #475569;
+    text-align: center;
+    line-height: 1.5;
 }
 
 .recaptcha-frame {
     display: block;
     width: 100%;
-    min-width: 316px;
-    min-height: 96px;
+    min-width: 416px;
+    height: 610px;
     border: 0;
-    transition: height 0.15s ease;
 }
 
 .loading-row {

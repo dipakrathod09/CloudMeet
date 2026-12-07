@@ -328,26 +328,6 @@
 
                 </div>
 
-                <!-- Google reCAPTCHA v2 for Guest Users -->
-                <template lwc:if={showRecaptcha}>
-                    <div class="recaptcha-box">
-                        <p class="recaptcha-label">Security Verification</p>
-                        <iframe
-                            class="recaptcha-frame"
-                            src={recaptchaIframeUrl}
-                            style={recaptchaFrameStyle}
-                            title="reCAPTCHA verification"
-                            frameborder="0"
-                            scrolling="auto">
-                        </iframe>
-                    </div>
-                    <template lwc:if={showCaptchaWarning}>
-                        <div class="message error" role="alert">
-                            Please complete the "I'm not a robot" CAPTCHA verification before submitting.
-                        </div>
-                    </template>
-                </template>
-
             </template>
 
             <!-- ─── SUCCESS ─── -->
@@ -434,4 +414,42 @@
         </div>
 
     </section>
+
+    <!-- Security Verification Modal (full-height canvas so Google reCAPTCHA challenge never squishes) -->
+    <template lwc:if={showCaptchaModal}>
+        <section
+            role="dialog"
+            tabindex="-1"
+            aria-modal="true"
+            aria-labelledby="captcha-modal-title"
+            class="captcha-backdrop">
+            <div class="captcha-modal">
+                <header class="captcha-modal-header">
+                    <div>
+                        <span class="captcha-eyebrow">SECURITY CHECK</span>
+                        <h3 id="captcha-modal-title">Verify you're human</h3>
+                    </div>
+                    <button
+                        type="button"
+                        class="captcha-close"
+                        onclick={closeCaptchaModal}
+                        aria-label="Close">
+                        &times;
+                    </button>
+                </header>
+                <div class="captcha-modal-body">
+                    <p class="captcha-hint">
+                        Complete the verification below — your registration will submit automatically once verified.
+                    </p>
+                    <iframe
+                        class="recaptcha-frame"
+                        src={recaptchaIframeUrl}
+                        title="reCAPTCHA verification"
+                        frameborder="0"
+                        scrolling="no">
+                    </iframe>
+                </div>
+            </div>
+        </section>
+    </template>
 </template>

@@ -92,9 +92,8 @@ export default class RegistrationWizard extends LightningElement {
     messageType       = 'error';
     checkoutUrl       = '';
     showNoEventWarning = false;
-    showCaptchaWarning = false;
+    showCaptchaModal = false;
     captchaToken = '';
-    recaptchaIframeHeight = 104;
     recaptchaIframeUrl = '/eventsvforcesite/apex/RecaptchaWidget';
     registeredEventIds = [];
     pollingPaymentStatus = false;
@@ -142,30 +141,29 @@ export default class RegistrationWizard extends LightningElement {
         return this.isGuestUser;
     }
 
-    get recaptchaFrameStyle() {
-        return `height: ${this.recaptchaIframeHeight}px;`;
-    }
-
     handleCaptchaMessage(event) {
         if (event.origin !== window.location.origin) return;
         const payload = event.data;
         if (!payload || payload.source !== 'recaptcha-widget') return;
 
-        if (payload.type === 'CAPTCHA_RESIZE' && payload.height) {
-            this.recaptchaIframeHeight = Math.max(96, Math.min(720, Number(payload.height)));
-        } else if (payload.type === 'CAPTCHA_SUCCESS') {
+        if (payload.type === 'CAPTCHA_SUCCESS') {
             this.captchaToken = payload.token || '';
-            this.showCaptchaWarning = false;
-            this.recaptchaIframeHeight = 104;
+            this.showCaptchaModal = false;
+            if (this.isStepThree && !this.isSubmitting && !this.isComplete) {
+                this.handleSubmit();
+            }
         } else if (payload.type === 'CAPTCHA_EXPIRED' || payload.type === 'CAPTCHA_ERROR') {
             this.captchaToken = '';
-            this.recaptchaIframeHeight = 104;
         }
+    }
+
+    closeCaptchaModal() {
+        this.showCaptchaModal = false;
     }
 
     resetCaptcha() {
         this.captchaToken = '';
-        this.showCaptchaWarning = false;
+        this.showCaptchaModal = false;
         const iframe = this.template.querySelector('iframe.recaptcha-frame');
         if (iframe && iframe.contentWindow) {
             iframe.contentWindow.postMessage({ type: 'RESET_CAPTCHA' }, window.location.origin);
@@ -552,7 +550,7 @@ export default class RegistrationWizard extends LightningElement {
         if (!this.validateCurrentStep()) return;
 
         if (this.showRecaptcha && !this.captchaToken) {
-            this.showCaptchaWarning = true;
+            this.showCaptchaModal = true;
             return;
         }
 
@@ -568,7 +566,7 @@ export default class RegistrationWizard extends LightningElement {
         this.successEventDate = '';
         this.successBookingRef = '';
         this.showNoEventWarning = false;
-        this.showCaptchaWarning = false;
+        this.showCaptchaModal = false;
 
         try {
             const data = {};
