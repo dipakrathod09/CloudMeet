@@ -934,8 +934,23 @@ h2 {
     }
 
     .cm-stepper {
-        padding: 12px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 12px 10px;
         gap: 6px;
+    }
+
+    .cm-step {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 5px;
+    }
+
+    .cm-step-circle {
+        width: 24px;
+        height: 24px;
+        font-size: 12px;
     }
 
     .cm-step-state,
@@ -944,7 +959,9 @@ h2 {
     }
 
     .cm-step-label {
-        font-size: 12px;
+        font-size: 11.5px;
+        line-height: 1.25;
+        white-space: normal;
     }
 
     .cm-surface-card {

@@ -61,7 +61,9 @@
     gap: 24px;
 }
 
-.cm-nav-link {
+.cm-nav a.cm-nav-link,
+.cm-nav a.cm-nav-link:link,
+.cm-nav a.cm-nav-link:visited {
     font-family: var(--cm-font-body, 'DM Sans', sans-serif);
     font-size: 14px;
     font-weight: 500;
@@ -72,13 +74,16 @@
     transition: color 150ms ease, border-color 150ms ease;
 }
 
-.cm-nav-link:hover,
-.cm-nav-link:focus-visible {
+.cm-nav a.cm-nav-link:hover,
+.cm-nav a.cm-nav-link:focus-visible {
     color: var(--cm-primary, #4671b7);
+    text-decoration: none;
     outline: none;
 }
 
-.cm-nav-link.active {
+.cm-nav a.cm-nav-link.active,
+.cm-nav a.cm-nav-link.active:link,
+.cm-nav a.cm-nav-link.active:visited {
     color: var(--cm-primary, #4671b7);
     font-weight: 600;
     border-bottom-color: var(--cm-primary, #4671b7);
