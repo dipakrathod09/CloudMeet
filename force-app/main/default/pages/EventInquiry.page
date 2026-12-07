@@ -5,8 +5,55 @@
     <meta http-equiv="Content-type" content="text/html; charset=UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CloudMeet — Event Inquiry</title>
-    <script src="https://www.google.com/recaptcha/api.js" async="async" defer="defer"></script>
+    <link rel="icon" type="image/svg+xml" href="{!URLFOR($Resource.cloudmeetBrand, 'images/favicon.svg')}" />
     <script>
+        (function initTheme() {
+            var pref = 'system';
+            try {
+                pref = localStorage.getItem('cloudmeet-theme') || 'system';
+            } catch (_) {
+                pref = 'system';
+            }
+            var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var resolved = pref === 'dark' || (pref !== 'light' && prefersDark) ? 'dark' : 'light';
+            document.documentElement.dataset.cmTheme = resolved;
+
+            window.addEventListener('DOMContentLoaded', function () {
+                var widget = document.getElementById('cm-recaptcha-widget');
+                if (widget && resolved === 'dark') {
+                    widget.setAttribute('data-theme', 'dark');
+                }
+
+                var params = new URLSearchParams(window.location.search);
+                if (params.get('submitted') === '1') {
+                    var formPanel = document.getElementById('inquiry-form-panel');
+                    var thankYouPanel = document.getElementById('inquiry-success-panel');
+                    if (formPanel && thankYouPanel) {
+                        formPanel.style.display = 'none';
+                        thankYouPanel.style.display = 'block';
+                    }
+                }
+            });
+
+            if (window.matchMedia) {
+                var mq = window.matchMedia('(prefers-color-scheme: dark)');
+                var onChange = function (e) {
+                    var currentPref = 'system';
+                    try {
+                        currentPref = localStorage.getItem('cloudmeet-theme') || 'system';
+                    } catch (_) {
+                        currentPref = 'system';
+                    }
+                    if (currentPref !== 'light' && currentPref !== 'dark') {
+                        document.documentElement.dataset.cmTheme = e.matches ? 'dark' : 'light';
+                    }
+                };
+                if (mq.addEventListener) {
+                    mq.addEventListener('change', onChange);
+                }
+            }
+        })();
+
         function timestamp() {
             var response = document.getElementById('g-recaptcha-response');
             var captchaInput = document.getElementsByName('captcha_settings')[0];
@@ -15,8 +62,7 @@
                 elems['ts'] = JSON.stringify(new Date().getTime());
                 captchaInput.value = JSON.stringify(elems);
             }
-        }
-        setInterval(timestamp, 500);
+            setInterval(timestamp, 500);
 
         function validateInquiryForm(event) {
             var errorBox = document.getElementById('captcha-error');
@@ -24,76 +70,230 @@
             if (!recaptchaResponse || recaptchaResponse.value.trim() === '') {
                 event.preventDefault();
                 errorBox.style.display = 'block';
+                errorBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 return false;
             }
             errorBox.style.display = 'none';
             return true;
         }
     </script>
+    <script src="https://www.google.com/recaptcha/api.js" async="async" defer="defer"></script>
     <style>
+        @font-face {
+            font-family: 'Manrope';
+            src: url("{!URLFOR($Resource.cloudmeetBrand, 'fonts/manrope.woff2')}") format('woff2');
+            font-weight: 400 800;
+            font-style: normal;
+            font-display: swap;
+        }
+        @font-face {
+            font-family: 'DM Sans';
+            src: url("{!URLFOR($Resource.cloudmeetBrand, 'fonts/dm-sans.woff2')}") format('woff2');
+            font-weight: 400 700;
+            font-style: normal;
+            font-display: swap;
+        }
+
+        :root,
+        html[data-cm-theme='light'] {
+            color-scheme: light;
+            --cm-bg: #F6F7F9;
+            --cm-surface: #FFFFFF;
+            --cm-card: #FFFFFF;
+            --cm-fg: #333333;
+            --cm-muted: #F3F4F6;
+            --cm-muted-fg: #6B7280;
+            --cm-primary: #4671B7;
+            --cm-primary-hover: #365D9D;
+            --cm-primary-fg: #FFFFFF;
+            --cm-accent: #E0F2FE;
+            --cm-accent-fg: #1E3A8A;
+            --cm-border: #E5E7EB;
+            --cm-border-subtle: #F1F3F5;
+            --cm-input: #CBD5E1;
+            --cm-ring: #4671B7;
+            --cm-ring-glow: rgba(70, 113, 183, 0.16);
+            --cm-error: #DC2626;
+            --cm-error-fg: #991B1B;
+            --cm-error-bg: #FEF2F2;
+            --cm-error-border: #FECACA;
+            --cm-success: #15803D;
+            --cm-success-bg: #DCFCE7;
+            --cm-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+        }
+
+        html[data-cm-theme='dark'] {
+            color-scheme: dark;
+            --cm-bg: #171717;
+            --cm-surface: #202020;
+            --cm-card: #262626;
+            --cm-fg: #E5E5E5;
+            --cm-muted: #303030;
+            --cm-muted-fg: #A3A3A3;
+            --cm-primary: #60A5FA;
+            --cm-primary-hover: #93C5FD;
+            --cm-primary-fg: #171717;
+            --cm-accent: #1E2B40;
+            --cm-accent-fg: #BFDBFE;
+            --cm-border: #383838;
+            --cm-border-subtle: #303030;
+            --cm-input: #525252;
+            --cm-ring: #60A5FA;
+            --cm-ring-glow: rgba(96, 165, 250, 0.22);
+            --cm-error: #F87171;
+            --cm-error-fg: #FCA5A5;
+            --cm-error-bg: #391F1F;
+            --cm-error-border: #7F1D1D;
+            --cm-success: #86EFAC;
+            --cm-success-bg: #193326;
+            --cm-shadow-sm: none;
+        }
+
         * { box-sizing: border-box; }
+
         body {
             margin: 0;
-            padding: 32px 16px;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #F6F7F9;
-            color: #333333;
+            min-height: 100vh;
+            font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--cm-bg);
+            color: var(--cm-fg);
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
         }
-        .card {
-            max-width: 620px;
+
+        .topbar {
+            background: var(--cm-surface);
+            border-bottom: 1px solid var(--cm-border);
+        }
+
+        .topbar-inner {
+            max-width: 960px;
+            height: 68px;
             margin: 0 auto;
-            background: #ffffff;
-            border: 1px solid #E5E7EB;
+            padding: 0 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+        }
+
+        .brand svg {
+            width: 34px;
+            height: 28px;
+            color: var(--cm-primary);
+            display: block;
+            flex-shrink: 0;
+        }
+
+        .wordmark {
+            font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            line-height: 1;
+        }
+
+        .word-cloud { color: var(--cm-fg); }
+        .word-meet { color: var(--cm-primary); }
+
+        .back-link {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--cm-muted-fg);
+            text-decoration: none;
+            transition: color 150ms ease;
+        }
+
+        .back-link:hover,
+        .back-link:focus-visible {
+            color: var(--cm-primary);
+            outline: none;
+        }
+
+        .page-wrap {
+            padding: 36px 16px 56px;
+        }
+
+        .card {
+            max-width: 640px;
+            margin: 0 auto;
+            background: var(--cm-card);
+            border: 1px solid var(--cm-border);
             border-radius: 12px;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+            box-shadow: var(--cm-shadow-sm);
             overflow: hidden;
         }
-        .header {
-            background: #4671B7;
-            color: #ffffff;
-            padding: 28px 32px;
+
+        .card-header {
+            padding: 28px 32px 22px;
+            border-bottom: 1px solid var(--cm-border-subtle);
         }
+
         .eyebrow {
-            font-size: 11px;
-            letter-spacing: 0.12em;
+            display: inline-block;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
             text-transform: uppercase;
-            opacity: 0.85;
-            margin: 0 0 6px;
+            color: var(--cm-accent-fg);
+            background: var(--cm-accent);
+            padding: 4px 10px;
+            border-radius: 9999px;
+            margin: 0 0 12px;
         }
-        .header h1 {
+
+        .card-header h1 {
             margin: 0 0 6px;
+            font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             font-size: 24px;
             font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--cm-fg);
         }
-        .header p {
+
+        .card-header p {
             margin: 0;
-            font-size: 14px;
-            opacity: 0.9;
+            font-size: 15px;
+            color: var(--cm-muted-fg);
         }
+
         form {
-            padding: 28px 32px 32px;
+            padding: 26px 32px 32px;
         }
+
         .grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 16px;
         }
+
         .field {
-            margin-bottom: 16px;
+            margin-bottom: 4px;
         }
+
         .field.full {
             grid-column: 1 / -1;
         }
+
         label {
             display: block;
             font-size: 13px;
             font-weight: 600;
             margin-bottom: 6px;
-            color: #2e3a4b;
+            color: var(--cm-fg);
         }
+
         .req {
-            color: #c23934;
+            color: var(--cm-error);
         }
+
         input[type="text"],
         input[type="email"],
         input[type="tel"],
@@ -101,140 +301,269 @@
         textarea {
             width: 100%;
             padding: 10px 12px;
-            border: 1px solid #cbd5e1;
+            background: var(--cm-card);
+            color: var(--cm-fg);
+            border: 1px solid var(--cm-input);
             border-radius: 6px;
             font-size: 14px;
             font-family: inherit;
+            transition: border-color 150ms ease, box-shadow 150ms ease;
         }
-        input:focus, textarea:focus {
+
+        input::placeholder,
+        textarea::placeholder {
+            color: var(--cm-muted-fg);
+            opacity: 0.75;
+        }
+
+        input:focus,
+        textarea:focus {
             outline: none;
-            border-color: #0176d3;
-            box-shadow: 0 0 0 3px rgba(1, 118, 211, 0.15);
+            border-color: var(--cm-ring);
+            box-shadow: 0 0 0 3px var(--cm-ring-glow);
         }
+
         textarea {
-            min-height: 92px;
+            min-height: 96px;
             resize: vertical;
         }
+
         .captcha-wrap {
-            margin: 8px 0 16px;
+            margin: 20px 0 18px;
         }
+
         .error-banner {
             display: none;
-            background: #fef2f2;
-            border: 1px solid #fecaca;
-            color: #991b1b;
+            background: var(--cm-error-bg);
+            border: 1px solid var(--cm-error-border);
+            color: var(--cm-error-fg);
             padding: 10px 12px;
-            border-radius: 6px;
+            border-radius: 8px;
             font-size: 13px;
             margin-bottom: 16px;
         }
-        .submit-btn {
+
+        .submit-btn,
+        .primary-link-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
             width: 100%;
-            background: #4671B7;
-            color: #ffffff;
+            background: var(--cm-primary);
+            color: var(--cm-primary-fg);
             border: none;
             border-radius: 8px;
             padding: 12px 18px;
+            font-family: inherit;
             font-size: 15px;
             font-weight: 600;
+            text-decoration: none;
             cursor: pointer;
+            transition: background 150ms ease;
         }
-        .submit-btn:hover {
-            background: #365D9D;
+
+        .submit-btn:hover,
+        .primary-link-btn:hover {
+            background: var(--cm-primary-hover);
         }
+
         .portal-link {
             text-align: center;
-            margin-top: 16px;
+            margin: 18px 0 0;
             font-size: 13px;
-            color: #6B7280;
+            color: var(--cm-muted-fg);
         }
+
         .portal-link a {
-            color: #4671B7;
+            color: var(--cm-primary);
             text-decoration: none;
             font-weight: 600;
         }
+
+        .portal-link a:hover {
+            text-decoration: underline;
+        }
+
+        .success-panel {
+            display: none;
+            padding: 40px 32px;
+            text-align: center;
+        }
+
+        .success-icon {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 16px;
+            border-radius: 9999px;
+            background: var(--cm-success-bg);
+            color: var(--cm-success);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .success-panel h2 {
+            margin: 0 0 8px;
+            font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--cm-fg);
+        }
+
+        .success-panel p {
+            margin: 0 auto 24px;
+            max-width: 440px;
+            font-size: 15px;
+            color: var(--cm-muted-fg);
+        }
+
+        .success-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            max-width: 280px;
+            margin: 0 auto;
+        }
+
+        .secondary-link {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--cm-primary);
+            text-decoration: none;
+        }
+
+        .secondary-link:hover {
+            text-decoration: underline;
+        }
+
         @media (max-width: 560px) {
             .grid { grid-template-columns: 1fr; }
-            form, .header { padding: 22px 20px; }
+            form, .card-header, .success-panel { padding: 22px 20px; }
+            .topbar-inner { padding: 0 16px; }
         }
     </style>
 </head>
 <body>
-    <div class="card">
-        <div class="header">
-            <p class="eyebrow">CloudMeet &bull; Support &amp; Inquiries</p>
-            <h1>Get in Touch With Us</h1>
-            <p>Ask about group bookings, sponsorships, or upcoming events.</p>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events" class="brand" aria-label="CloudMeet Home">
+                <svg viewBox="0 0 48 40" fill="none" aria-hidden="true">
+                    <path d="M13.5 31H10.5C5.6 31 2.5 27.4 2.5 23C2.5 19 5.3 15.7 9.4 15C10.7 8.4 16.5 4 23.5 4C30.8 4 36.8 9 37.9 16C42.3 16.6 45.5 20.1 45.5 24.3C45.5 28.3 42.3 31 37.5 31H34.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                    <path d="M20 14.2V17.4M28 14.2V17.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"></path>
+                    <rect x="16" y="17.2" width="16" height="16.8" rx="3" stroke="currentColor" stroke-width="2.6"></rect>
+                    <path d="M16 21.8H32" stroke="currentColor" stroke-width="2.6"></path>
+                    <circle cx="19.8" cy="25.6" r="1.25" fill="currentColor"></circle>
+                    <circle cx="24" cy="25.6" r="1.25" fill="currentColor"></circle>
+                    <circle cx="28.2" cy="25.6" r="1.25" fill="currentColor"></circle>
+                    <circle cx="19.8" cy="29.8" r="1.25" fill="currentColor"></circle>
+                    <circle cx="24" cy="29.8" r="1.25" fill="currentColor"></circle>
+                    <circle cx="28.2" cy="29.8" r="1.25" fill="currentColor"></circle>
+                </svg>
+                <span class="wordmark"><span class="word-cloud">Cloud</span><span class="word-meet">Meet</span></span>
+            </a>
+            <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events" class="back-link">
+                &#8592; Back to Events
+            </a>
         </div>
+    </header>
 
-        <form
-            action="https://webto.salesforce.com/servlet/servlet.WebToLead?encoding=UTF-8&amp;orgId=00Dd200000tNhnl"
-            method="POST"
-            onsubmit="return validateInquiryForm(event)"
-        >
-            <input type="hidden" name="captcha_settings" value='{"keyname":"D","fallback":"true","orgId":"00Dd200000tNhnl","ts":""}' />
-            <input type="hidden" name="oid" value="00Dd200000tNhnl" />
-            <input type="hidden" name="retURL" value="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events" />
-            <input type="hidden" id="lead_source" name="lead_source" value="Web" />
-
-            <div class="grid">
-                <div class="field">
-                    <label for="first_name">First Name</label>
-                    <input id="first_name" maxlength="40" name="first_name" type="text" placeholder="Jane" />
+    <main class="page-wrap">
+        <div class="card">
+            <div id="inquiry-form-panel">
+                <div class="card-header">
+                    <span class="eyebrow">Support &amp; Inquiries</span>
+                    <h1>Get in Touch With Us</h1>
+                    <p>Ask about group bookings, sponsorships, or upcoming CloudMeet events.</p>
                 </div>
 
-                <div class="field">
-                    <label for="last_name">Last Name <span class="req">*</span></label>
-                    <input id="last_name" maxlength="80" name="last_name" type="text" required="required" placeholder="Doe" />
-                </div>
+                <form
+                    action="https://webto.salesforce.com/servlet/servlet.WebToLead?encoding=UTF-8&amp;orgId=00Dd200000tNhnl"
+                    method="POST"
+                    onsubmit="return validateInquiryForm(event)"
+                >
+                    <input type="hidden" name="captcha_settings" value='{"keyname":"D","fallback":"true","orgId":"00Dd200000tNhnl","ts":""}' />
+                    <input type="hidden" name="oid" value="00Dd200000tNhnl" />
+                    <input type="hidden" name="retURL" value="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry?submitted=1" />
+                    <input type="hidden" id="lead_source" name="lead_source" value="Web" />
 
-                <div class="field">
-                    <label for="email">Email <span class="req">*</span></label>
-                    <input id="email" maxlength="80" name="email" type="email" required="required" placeholder="jane@company.com" />
-                </div>
+                    <div class="grid">
+                        <div class="field">
+                            <label for="first_name">First Name</label>
+                            <input id="first_name" maxlength="40" name="first_name" type="text" placeholder="Jane" />
+                        </div>
 
-                <div class="field">
-                    <label for="phone">Phone</label>
-                    <input id="phone" maxlength="40" name="phone" type="tel" placeholder="+91 98765 43210" />
-                </div>
+                        <div class="field">
+                            <label for="last_name">Last Name <span class="req">*</span></label>
+                            <input id="last_name" maxlength="80" name="last_name" type="text" required="required" placeholder="Doe" />
+                        </div>
 
-                <div class="field full">
-                    <label for="company">Company / Organization <span class="req">*</span></label>
-                    <input id="company" maxlength="40" name="company" type="text" required="required" placeholder="Acme Corp (or Individual)" />
-                </div>
+                        <div class="field">
+                            <label for="email">Email <span class="req">*</span></label>
+                            <input id="email" maxlength="80" name="email" type="email" required="required" placeholder="jane@company.com" />
+                        </div>
 
-                <div class="field">
-                    <label for="00Nd200002CT8Db">Qualification</label>
-                    <input id="00Nd200002CT8Db" maxlength="100" name="00Nd200002CT8Db" type="text" placeholder="e.g. Bachelor's, MBA" />
-                </div>
+                        <div class="field">
+                            <label for="phone">Phone</label>
+                            <input id="phone" maxlength="40" name="phone" type="tel" placeholder="+91 98765 43210" />
+                        </div>
 
-                <div class="field">
-                    <label for="00Nd200002CT8Dc">Years of Experience</label>
-                    <input id="00Nd200002CT8Dc" name="00Nd200002CT8Dc" type="number" min="0" max="60" placeholder="e.g. 5" />
-                </div>
+                        <div class="field full">
+                            <label for="company">Company / Organization <span class="req">*</span></label>
+                            <input id="company" maxlength="40" name="company" type="text" required="required" placeholder="Acme Corp (or Individual)" />
+                        </div>
 
-                <div class="field full">
-                    <label for="description">Message / Event Inquiry</label>
-                    <textarea id="description" name="description" placeholder="Tell us which event you're interested in or how we can help..."></textarea>
-                </div>
+                        <div class="field">
+                            <label for="00Nd200002CT8Db">Qualification</label>
+                            <input id="00Nd200002CT8Db" maxlength="100" name="00Nd200002CT8Db" type="text" placeholder="e.g. Bachelor's, MBA" />
+                        </div>
+
+                        <div class="field">
+                            <label for="00Nd200002CT8Dc">Years of Experience</label>
+                            <input id="00Nd200002CT8Dc" name="00Nd200002CT8Dc" type="number" min="0" max="60" placeholder="e.g. 5" />
+                        </div>
+
+                        <div class="field full">
+                            <label for="description">Message / Event Inquiry</label>
+                            <textarea id="description" name="description" placeholder="Tell us which event you're interested in or how we can help..."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="captcha-wrap">
+                        <div id="cm-recaptcha-widget" class="g-recaptcha" data-sitekey="6LeIrEAuAAAAAKRZvUY7aNejdOCdqYCQuaxZUHk2"></div>
+                    </div>
+
+                    <div id="captcha-error" class="error-banner" role="alert">
+                        Please complete the "I'm not a robot" CAPTCHA verification before submitting.
+                    </div>
+
+                    <button type="submit" class="submit-btn">Submit Inquiry</button>
+
+                    <p class="portal-link">
+                        Want to book a seat directly?
+                        <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events">Go to Event Registration Portal &#8594;</a>
+                    </p>
+                </form>
             </div>
 
-            <div class="captcha-wrap">
-                <div class="g-recaptcha" data-sitekey="6LeIrEAuAAAAAKRZvUY7aNejdOCdqYCQuaxZUHk2"></div>
+            <div id="inquiry-success-panel" class="success-panel" role="status" aria-live="polite">
+                <div class="success-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"></path>
+                    </svg>
+                </div>
+                <h2>Thank you — your inquiry is submitted</h2>
+                <p>Our events team has received your message and will follow up by email shortly.</p>
+                <div class="success-actions">
+                    <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events" class="primary-link-btn">
+                        Return to Event Portal
+                    </a>
+                    <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry" class="secondary-link">
+                        Submit another inquiry
+                    </a>
+                </div>
             </div>
-
-            <div id="captcha-error" class="error-banner" role="alert">
-                Please complete the "I'm not a robot" CAPTCHA verification before submitting.
-            </div>
-
-            <button type="submit" class="submit-btn">Submit Inquiry</button>
-
-            <p class="portal-link">
-                Want to book a seat directly?
-                <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events">Go to Event Registration Portal →</a>
-            </p>
-        </form>
-    </div>
+        </div>
+    </main>
 </body>
 </html>
 </apex:page>
