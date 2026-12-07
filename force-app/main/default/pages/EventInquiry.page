@@ -8,12 +8,26 @@
     <link rel="icon" type="image/svg+xml" href="{!URLFOR($Resource.cloudmeetBrand, 'images/favicon.svg')}" />
     <script>
         (function initTheme() {
+            var params = new URLSearchParams(window.location.search);
+            var urlTheme = params.get('theme');
+            var hasExplicitTheme = urlTheme === 'light' || urlTheme === 'dark';
+
             var pref = 'system';
-            try {
-                pref = localStorage.getItem('cloudmeet-theme') || 'system';
-            } catch (_) {
-                pref = 'system';
+            if (hasExplicitTheme) {
+                pref = urlTheme;
+                try {
+                    localStorage.setItem('cloudmeet-theme', pref);
+                } catch (_) {
+                    // ignore storage errors
+                }
+            } else {
+                try {
+                    pref = localStorage.getItem('cloudmeet-theme') || 'system';
+                } catch (_) {
+                    pref = 'system';
+                }
             }
+
             var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
             var resolved = pref === 'dark' || (pref !== 'light' && prefersDark) ? 'dark' : 'light';
             document.documentElement.dataset.cmTheme = resolved;
@@ -24,7 +38,17 @@
                     widget.setAttribute('data-theme', 'dark');
                 }
 
-                var params = new URLSearchParams(window.location.search);
+                if (hasExplicitTheme) {
+                    var retInput = document.getElementById('cm-ret-url');
+                    if (retInput) {
+                        retInput.value = 'https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry?submitted=1&theme=' + encodeURIComponent(urlTheme);
+                    }
+                    var anotherLink = document.getElementById('cm-another-inquiry');
+                    if (anotherLink) {
+                        anotherLink.href = 'https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry?theme=' + encodeURIComponent(urlTheme);
+                    }
+                }
+
                 if (params.get('submitted') === '1') {
                     var formPanel = document.getElementById('inquiry-form-panel');
                     var thankYouPanel = document.getElementById('inquiry-success-panel');
@@ -62,7 +86,8 @@
                 elems['ts'] = JSON.stringify(new Date().getTime());
                 captchaInput.value = JSON.stringify(elems);
             }
-            setInterval(timestamp, 500);
+        }
+        setInterval(timestamp, 500);
 
         function validateInquiryForm(event) {
             var errorBox = document.getElementById('captcha-error');
@@ -483,7 +508,7 @@
                 >
                     <input type="hidden" name="captcha_settings" value='{"keyname":"D","fallback":"true","orgId":"00Dd200000tNhnl","ts":""}' />
                     <input type="hidden" name="oid" value="00Dd200000tNhnl" />
-                    <input type="hidden" name="retURL" value="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry?submitted=1" />
+                    <input id="cm-ret-url" type="hidden" name="retURL" value="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry?submitted=1" />
                     <input type="hidden" id="lead_source" name="lead_source" value="Web" />
 
                     <div class="grid">
@@ -557,7 +582,7 @@
                     <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events" class="primary-link-btn">
                         Return to Event Portal
                     </a>
-                    <a href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry" class="secondary-link">
+                    <a id="cm-another-inquiry" href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry" class="secondary-link">
                         Submit another inquiry
                     </a>
                 </div>

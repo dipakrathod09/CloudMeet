@@ -63,6 +63,7 @@ export default class CmHeader extends LightningElement {
     get isLight()  { return this.themePref === 'light'; }
     get isDark()   { return this.themePref === 'dark'; }
     get isSystem() { return this.themePref === 'system'; }
+    get inquiryUrl() { return `/eventsvforcesite/apex/EventInquiry?theme=${this.resolvedTheme}`; }
 
     get lightBtnClass()  { return `cm-theme-btn ${this.isLight ? 'active' : ''}`; }
     get darkBtnClass()   { return `cm-theme-btn ${this.isDark ? 'active' : ''}`; }

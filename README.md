@@ -12,7 +12,7 @@ A production-quality Salesforce **Event Management, Registration, Payment & Chec
 
 ## Live Preview — Calm UI (Light & Dark Themes)
 
-Built with **OKLCH semantic design tokens** (with canonical HEX fallbacks), self-hosted **Manrope**, **DM Sans**, and **JetBrains Mono** variable WOFF2 fonts (`cloudmeetBrand`), and persistent **Light / Dark / System** theme switching.
+Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, **DM Sans**, and **JetBrains Mono** variable WOFF2 fonts (`cloudmeetBrand`), and persistent **Light / Dark / System** theme switching.
 
 ### Light Theme — Soft Neutral Blue
 ![CloudMeet Light Theme](docs/screenshots/cloudmeet-light.png)
@@ -26,7 +26,7 @@ Built with **OKLCH semantic design tokens** (with canonical HEX fallbacks), self
 
 | Domain | Salesforce / Platform Layer | Key Components |
 | --- | --- | --- |
-| **Brand & Design System** | Static Resource + LWR CSS (`OKLCH`) | `cloudmeetBrand` (logos, favicon, WOFF2 fonts), `styles.css`, `mainAppPage` |
+| **Brand & Design System** | Static Resource + LWR CSS | `cloudmeetBrand` (logos, favicon, WOFF2 fonts), `styles.css`, `mainAppPage` |
 | **Portal Shell** | Experience Cloud LWR (`scopedHeaderAndFooter`) | `cmHeader` (Light/Dark/System switcher), `cmFooter`, cleaned `home` view |
 | **Events** | `Product2` (`Event` RecordType) | `Family`, `Description`, `Max_Seats__c`, `Remaining_Seats__c`, `Ticket_Price__c`, `Start_DateTime__c`, `Allow_Special_Requests__c` |
 | **Registration & Tracking** | `Lead` & `Opportunity` (`Event_Registration` RecordType) | `registrationWizard` (Hero, Event-first 3-step flow, Track Registration lookup), `PublicRegistrationService`, `EventController`, `LeadHandler`, `OpportunityHandler` |
@@ -63,7 +63,7 @@ Built with **OKLCH semantic design tokens** (with canonical HEX fallbacks), self
 
 ### 5. Email-to-Lead & Web-to-Lead
 - **Email-to-Lead (`InboundEmailToLeadHandler`):** Converts inbound emails into `Lead` records (`LeadSource = 'Email'`), auto-matches active event names in the subject/body to `Event_Product__c`, flags duplicates, and logs follow-up emails as completed `Task`s on existing open Email Leads.
-- **Web-to-Lead (`EventInquiry.page` & `web-to-lead/event-inquiry.html`):** CloudMeet-styled inquiry form (`LeadSource = 'Web'`) protected by Google reCAPTCHA v2, hosted publicly on Salesforce Site and linked from the header and footer.
+- **Web-to-Lead (`EventInquiry.page` & `web-to-lead/event-inquiry.html`):** CloudMeet-styled inquiry form (`LeadSource = 'Web'`) protected by Google reCAPTCHA v2, synced across Light/Dark themes via `?theme=` links from `cmHeader` and `cmFooter`, and redirecting cleanly to an in-page `?submitted=1` confirmation view.
 
 ### 6. Event Day Check-In, QR Pass & Organizer Analytics
 - **QR Entry Pass (`EventCheckInService.buildQrPassHtml`):** CloudMeet-branded HTML pass embedded in confirmation, VIP approval, and 24-hour reminder emails using `Opportunity.Booking_Reference__c`.
