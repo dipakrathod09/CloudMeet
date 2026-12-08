@@ -18,11 +18,18 @@ export default class CmHeader extends LightningElement {
     if (this._mq.addEventListener) {
       this._mq.addEventListener("change", this._boundMedia);
     }
+    this._boundOverlay = (e) => {
+      this.classList.toggle("cm-overlay-open", Boolean(e?.detail?.open));
+    };
+    window.addEventListener("cmoverlaychange", this._boundOverlay);
   }
 
   disconnectedCallback() {
     if (this._mq && this._mq.removeEventListener && this._boundMedia) {
       this._mq.removeEventListener("change", this._boundMedia);
+    }
+    if (this._boundOverlay) {
+      window.removeEventListener("cmoverlaychange", this._boundOverlay);
     }
   }
 

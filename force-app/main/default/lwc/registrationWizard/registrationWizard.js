@@ -179,12 +179,23 @@ export default class RegistrationWizard extends LightningElement {
 
   disconnectedCallback() {
     this.clearPaymentTimers();
+    this.showCheckoutOverlay = false;
+    this.showCaptchaModal = false;
+    this.syncOverlayState();
     if (this._boundCaptchaHandler) {
       window.removeEventListener("message", this._boundCaptchaHandler);
     }
     if (this._boundNavHandler) {
       window.removeEventListener("cmnavigate", this._boundNavHandler);
     }
+  }
+
+  syncOverlayState() {
+    const open = Boolean(this.showCheckoutOverlay || this.showCaptchaModal);
+    document.documentElement.style.overflow = open ? "hidden" : "";
+    window.dispatchEvent(
+      new CustomEvent("cmoverlaychange", { detail: { open } })
+    );
   }
 
   clearPaymentTimers() {
@@ -253,6 +264,7 @@ export default class RegistrationWizard extends LightningElement {
     if (payload.type === "CAPTCHA_SUCCESS") {
       this.captchaToken = payload.token || "";
       this.showCaptchaModal = false;
+      this.syncOverlayState();
       if (this.isStepThree && !this.isSubmitting && !this.isComplete) {
         this.handleSubmit();
       }
@@ -268,6 +280,7 @@ export default class RegistrationWizard extends LightningElement {
     this.isPreparingCheckout = false;
     this.checkoutFrameReady = false;
     this.showCheckoutOverlay = true;
+    this.syncOverlayState();
     const iframe = this.template.querySelector(
       "iframe.razorpay-checkout-frame"
     );
@@ -295,10 +308,12 @@ export default class RegistrationWizard extends LightningElement {
     } else if (msg.type === "PAYMENT_SUCCESS") {
       this.showCheckoutOverlay = false;
       this.checkoutFrameReady = false;
+      this.syncOverlayState();
       this.completeModalOrderPayment(msg.payload);
     } else if (msg.type === "PAYMENT_DISMISSED") {
       this.showCheckoutOverlay = false;
       this.checkoutFrameReady = false;
+      this.syncOverlayState();
       this.isPreparingCheckout = false;
       this.isSubmitting = false;
       if (!this.message) {
@@ -314,6 +329,7 @@ export default class RegistrationWizard extends LightningElement {
     } else if (msg.type === "CHECKOUT_ERROR") {
       this.showCheckoutOverlay = false;
       this.checkoutFrameReady = false;
+      this.syncOverlayState();
       this.isPreparingCheckout = false;
       this.isSubmitting = false;
       this.message =
@@ -386,11 +402,13 @@ export default class RegistrationWizard extends LightningElement {
 
   closeCaptchaModal() {
     this.showCaptchaModal = false;
+    this.syncOverlayState();
   }
 
   resetCaptcha() {
     this.captchaToken = "";
     this.showCaptchaModal = false;
+    this.syncOverlayState();
     const iframe = this.template.querySelector("iframe.recaptcha-frame");
     if (iframe && iframe.contentWindow) {
       iframe.contentWindow.postMessage(
@@ -1142,6 +1160,7 @@ export default class RegistrationWizard extends LightningElement {
 
     if (this.showRecaptcha && !this.captchaToken) {
       this.showCaptchaModal = true;
+      this.syncOverlayState();
       return;
     }
 
@@ -1161,6 +1180,7 @@ export default class RegistrationWizard extends LightningElement {
     this.successGroupAttendees = [];
     this.showNoEventWarning = false;
     this.showCaptchaModal = false;
+    this.syncOverlayState();
 
     this.activeGroupKey = `CM-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 
@@ -1493,6 +1513,7 @@ export default class RegistrationWizard extends LightningElement {
     this.clearPaymentTimers();
     this.showCheckoutOverlay = false;
     this.checkoutFrameReady = false;
+    this.syncOverlayState();
     this.pendingOrderContext = null;
     this.mode = "register";
     this.form = { ...this.form, eventId: "" };
