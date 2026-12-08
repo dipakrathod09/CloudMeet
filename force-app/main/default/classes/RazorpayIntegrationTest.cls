@@ -948,4 +948,89 @@ private class RazorpayIntegrationTest {
       System.assertEquals('Event Waitlist', l.LeadSource);
     }
   }
+
+  @IsTest
+  static void testDirectCheckoutPaymentLinkAndFallback() {
+    Product2 paidEvent = createPaidEvent('Sync Checkout Conf', 10, 499, false);
+    List<User> guests = [
+      SELECT Id
+      FROM User
+      WHERE UserType = 'Guest' AND IsActive = TRUE
+      LIMIT 1
+    ];
+    System.assert(!guests.isEmpty());
+
+    Map<String, Object> payload = buildPayload(
+      paidEvent.Id,
+      'sync.checkout@example.com'
+    );
+    payload.put('groupKey', 'CM-SYNC-001');
+    payload.put('directCheckout', 'true');
+
+    String regJson;
+    System.runAs(guests[0]) {
+      regJson = EventController.registerCandidate(payload);
+    }
+
+    Map<String, Object> ready = (Map<String, Object>) JSON.deserializeUntyped(
+      regJson
+    );
+    System.assertEquals('CHECKOUT_READY', ready.get('status'));
+    String leadId = (String) ready.get('leadId');
+    String groupKey = (String) ready.get('groupKey');
+    String checkoutToken = (String) ready.get('checkoutToken');
+    System.assertNotEquals(null, leadId);
+    System.assertNotEquals(null, checkoutToken);
+
+    Boolean invalidRejected = false;
+    try {
+      PublicRegistrationService.createCheckoutPaymentLink(
+        leadId,
+        groupKey,
+        'tampered-token'
+      );
+    } catch (AuraHandledException ex) {
+      invalidRejected = true;
+    }
+    System.assertEquals(true, invalidRejected);
+
+    Test.setMock(HttpCalloutMock.class, new RazorpayHttpMock());
+    Test.startTest();
+    Map<String, Object> checkoutRes = PublicRegistrationService.createCheckoutPaymentLink(
+      leadId,
+      groupKey,
+      checkoutToken
+    );
+    Test.stopTest();
+
+    System.assertEquals('PAYMENT_REQUIRED', checkoutRes.get('status'));
+    System.assertEquals(
+      'https://rzp.io/i/test001',
+      checkoutRes.get('paymentUrl')
+    );
+
+    // Separate lead exercising automatic PE fallback on HTTP 500
+    Map<String, Object> failPayload = buildPayload(
+      paidEvent.Id,
+      'fallback.checkout@example.com'
+    );
+    failPayload.put('groupKey', 'CM-SYNC-FAIL-001');
+    failPayload.put('directCheckout', 'true');
+
+    String failJson;
+    System.runAs(guests[0]) {
+      failJson = EventController.registerCandidate(failPayload);
+    }
+    Map<String, Object> failReady = (Map<String, Object>) JSON.deserializeUntyped(
+      failJson
+    );
+
+    Test.setMock(HttpCalloutMock.class, new RazorpayHttpMock(500, true));
+    Map<String, Object> fallbackRes = PublicRegistrationService.createCheckoutPaymentLink(
+      (String) failReady.get('leadId'),
+      (String) failReady.get('groupKey'),
+      (String) failReady.get('checkoutToken')
+    );
+    System.assertEquals('PENDING_CREATION', fallbackRes.get('status'));
+  }
 }
