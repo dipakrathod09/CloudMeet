@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8" ?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <classAccesses>
         <apexClass>EventAnalyticsService</apexClass>
@@ -16,14 +16,31 @@
         <apexClass>PublicRegistrationService</apexClass>
         <enabled>true</enabled>
     </classAccesses>
-    <description>Grants access to Iteration 2 Product2 Event fields, Opportunity Event Registration fields, and Event RecordTypes.</description>
+    <description
+  >Grants access to Iteration 2 Product2 Event fields, Opportunity Event Registration fields, and Event RecordTypes.</description>
     <externalCredentialPrincipalAccesses>
         <enabled>true</enabled>
-        <externalCredentialPrincipal>Razorpay_External_Credential-RazorpayPrincipal</externalCredentialPrincipal>
+        <externalCredentialPrincipal
+    >Razorpay_External_Credential-RazorpayPrincipal</externalCredentialPrincipal>
     </externalCredentialPrincipalAccesses>
     <fieldPermissions>
         <editable>true</editable>
         <field>Lead.Duplicate_Warning__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Lead.Group_Key__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Lead.Group_Seat_Count__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Lead.Primary_Group_Lead__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -84,6 +101,16 @@
     <fieldPermissions>
         <editable>true</editable>
         <field>Opportunity.Event_Product__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Opportunity.Group_Key__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Opportunity.Group_Payment__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>

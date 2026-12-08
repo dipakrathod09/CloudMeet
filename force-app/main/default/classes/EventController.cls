@@ -102,22 +102,28 @@ public with sharing class EventController {
 
       Product2 selectedProduct = products[0];
 
-      List<Opportunity> existing = [
-        SELECT Id
-        FROM Opportunity
-        WHERE
-          Attendee__r.Email = :email
-          AND Event_Product__c = :productId
-          AND StageName IN :new Set<String>{
-            CONFIRMED_STAGE,
-            PENDING_STAGE,
-            APPROVED_STAGE
-          }
-        WITH USER_MODE
-        LIMIT 1
-      ];
+      List<Map<String, String>> attendees = PublicRegistrationService.parseAttendees(
+        data
+      );
+      Integer requestedSeats = attendees.size();
 
-      if (!existing.isEmpty()) {
+      if (requestedSeats > 1 && selectedProduct.Remaining_Seats__c <= 0) {
+        throw new AuraHandledException(
+          'Multi-person bookings are available only when regular seats remain.'
+        );
+      }
+      if (
+        requestedSeats > 1 &&
+        selectedProduct.Remaining_Seats__c < requestedSeats
+      ) {
+        throw new AuraHandledException(
+          'Only ' +
+            Integer.valueOf(selectedProduct.Remaining_Seats__c) +
+            ' seats remain for this event.'
+        );
+      }
+
+      if (PublicRegistrationService.exceedsPerEmailCap(productId, attendees)) {
         return 'ALREADY_REGISTERED';
       }
 
@@ -144,47 +150,20 @@ public with sharing class EventController {
         );
       }
 
-      PublicRegistrationService.DuplicateWarningInfo dupInfo = PublicRegistrationService.buildDuplicateWarning(
-        email
-      );
-
-      Contact attendee = PublicRegistrationService.createLeadAndConvert(
-        data,
-        email,
-        selectedProduct.Id,
-        UserInfo.getUserId(),
-        dupInfo,
-        false
-      );
-
       String bookingStage = selectedProduct.Remaining_Seats__c > 0
         ? CONFIRMED_STAGE
         : PENDING_STAGE;
 
-      Opportunity opp = PublicRegistrationService.createEventBooking(
-        data,
+      String groupKey = PublicRegistrationService.resolveGroupKey(data);
+      PublicRegistrationService.createGroupFreeBookings(
+        attendees,
         selectedProduct,
-        attendee,
-        null,
+        UserInfo.getUserId(),
         bookingStage,
+        groupKey,
         false,
-        dupInfo
+        isPaidEvent
       );
-
-      // Set payment status for paid events (internal users marked as exempt/complimentary)
-      if (isPaidEvent) {
-        opp.Payment_Status__c = 'Not Required';
-        update opp;
-      }
-
-      if (bookingStage == CONFIRMED_STAGE) {
-        PublicRegistrationService.sendConfirmationEmail(
-          opp.Id,
-          email,
-          getText(data, 'firstName'),
-          selectedProduct
-        );
-      }
 
       return bookingStage;
     } catch (AuraHandledException ex) {

@@ -1,6 +1,7 @@
 import { createElement } from "@lwc/engine-dom";
 import RegistrationWizard from "c/registrationWizard";
 import getOpenEvents from "@salesforce/apex/PublicRegistrationService.getOpenEvents";
+import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPortalConfig";
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
@@ -11,6 +12,21 @@ jest.mock(
     const { createApexTestWireAdapter } = require("@salesforce/sfdx-lwc-jest");
     return { default: createApexTestWireAdapter(jest.fn()) };
   },
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/PublicRegistrationService.getPortalConfig",
+  () => {
+    const { createApexTestWireAdapter } = require("@salesforce/sfdx-lwc-jest");
+    return { default: createApexTestWireAdapter(jest.fn()) };
+  },
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup",
+  () => ({ default: jest.fn() }),
   { virtual: true }
 );
 
@@ -267,5 +283,112 @@ describe("c-registration-wizard", () => {
     });
     const resultCard = element.shadowRoot.querySelector(".lookup-card h3");
     expect(resultCard.textContent).toBe("CloudMeet AI Summit");
+  });
+
+  it("supports multi-person seat selection and additional attendee inputs", async () => {
+    const element = createElement("c-registration-wizard", {
+      is: RegistrationWizard
+    });
+    document.body.appendChild(element);
+
+    getPortalConfig.emit({ maxGroupSize: 5, maxPerEmail: 5 });
+    getOpenEvents.emit(MOCK_EVENTS);
+    await flushMicrotasks();
+
+    const cards = element.shadowRoot.querySelectorAll("button.event-card");
+    cards[0].click();
+    await flushMicrotasks();
+
+    const increaseBtn = element.shadowRoot.querySelector(
+      'button[aria-label="Increase attendees"]'
+    );
+    expect(increaseBtn).not.toBeNull();
+    increaseBtn.click();
+    await flushMicrotasks();
+
+    expect(
+      element.shadowRoot.querySelector(".seat-step-value").textContent.trim()
+    ).toBe("2");
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    // Primary buyer
+    const firstInputs = element.shadowRoot.querySelectorAll(
+      'lightning-input[data-field="firstName"]'
+    );
+    const lastInputs = element.shadowRoot.querySelectorAll(
+      'lightning-input[data-field="lastName"]'
+    );
+    const emailInputs = element.shadowRoot.querySelectorAll(
+      'lightning-input[data-field="email"]'
+    );
+    expect(firstInputs).toHaveLength(2);
+
+    setFieldValue(firstInputs[0], "Asha");
+    setFieldValue(lastInputs[0], "Patel");
+    setFieldValue(emailInputs[0], "asha@example.com");
+    setFieldValue(firstInputs[1], "Rohan");
+    setFieldValue(lastInputs[1], "Mehta");
+    setFieldValue(emailInputs[1], "rohan@example.com");
+
+    const phoneInput = element.shadowRoot.querySelector(
+      'lightning-input[data-field="phone"]'
+    );
+    phoneInput.setCustomValidity = jest.fn();
+    phoneInput.reportValidity = jest.fn();
+    phoneInput.checkValidity = () => true;
+
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="jobTitle"]'
+      ),
+      "Architect"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="qualification"]'
+      ),
+      "Bachelor's"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="yearsOfExperience"]'
+      ),
+      "7"
+    );
+    const companyInput = element.shadowRoot.querySelector(
+      'lightning-input[data-field="company"]'
+    );
+    companyInput.setCustomValidity = jest.fn();
+    companyInput.reportValidity = jest.fn();
+    companyInput.checkValidity = () => true;
+
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    expect(registerCandidate).toHaveBeenCalledTimes(1);
+    const submittedArg = registerCandidate.mock.calls[0][0].data;
+    expect(submittedArg.groupKey).toBeTruthy();
+    expect(submittedArg.additionalAttendees).toEqual([
+      {
+        firstName: "Rohan",
+        lastName: "Mehta",
+        email: "rohan@example.com"
+      }
+    ]);
   });
 });

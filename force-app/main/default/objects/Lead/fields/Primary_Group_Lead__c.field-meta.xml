@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Primary_Group_Lead__c</fullName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <description
+  >Points co-attendee Leads back to the primary buyer Lead so only one Razorpay payment link is generated.</description>
+    <label>Primary Group Lead</label>
+    <referenceTo>Lead</referenceTo>
+    <relationshipLabel>Co-Attendee Leads</relationshipLabel>
+    <relationshipName>Co_Attendee_Leads</relationshipName>
+    <required>false</required>
+    <trackFeedHistory>false</trackFeedHistory>
+    <type>Lookup</type>
+</CustomField>

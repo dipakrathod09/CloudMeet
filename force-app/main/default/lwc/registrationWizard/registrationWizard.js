@@ -1,9 +1,10 @@
 import { LightningElement, wire, track } from "lwc";
 
 import getOpenEvents from "@salesforce/apex/PublicRegistrationService.getOpenEvents";
+import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPortalConfig";
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
-import getPendingPaymentByEmail from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByEmail";
+import getPendingPaymentByGroup from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 import { refreshApex } from "@salesforce/apex";
@@ -78,6 +79,12 @@ export default class RegistrationWizard extends LightningElement {
   step = 1;
 
   @track form = { ...INITIAL_FORM };
+  @track additionalAttendees = [];
+  seatCount = 1;
+  maxGroupSize = 5;
+  maxPerEmail = 5;
+  activeGroupKey = "";
+  repeatBookingWarning = "";
 
   events = [];
   wiredEventsResult = null;
@@ -109,6 +116,7 @@ export default class RegistrationWizard extends LightningElement {
   successEventStartIso = "";
   successEventDescription = "";
   successBookingRef = "";
+  successGroupAttendees = [];
 
   // Track registration lookup state
   lookupEmail = "";
@@ -292,7 +300,11 @@ export default class RegistrationWizard extends LightningElement {
         this.resultStatus = "Confirmed";
         this.successEventName = response.eventName || "";
         this.successEventDate = response.eventDate || "";
+        this.successEventStartIso = response.eventStartIso || "";
         this.successBookingRef = response.bookingReference || "";
+        this.successGroupAttendees = Array.isArray(response.attendees)
+          ? response.attendees
+          : [];
         this.isComplete = true;
         this.message = "";
       } else if (response.status === "REFUNDED") {
@@ -337,6 +349,18 @@ export default class RegistrationWizard extends LightningElement {
   }
 
   // ── Wire: Upcoming Events ─────────────────────────────────────────────────
+
+  @wire(getPortalConfig)
+  wiredPortalConfig({ data }) {
+    if (data) {
+      if (data.maxGroupSize > 0) {
+        this.maxGroupSize = Number(data.maxGroupSize);
+      }
+      if (data.maxPerEmail > 0) {
+        this.maxPerEmail = Number(data.maxPerEmail);
+      }
+    }
+  }
 
   @wire(getOpenEvents)
   wiredEvents(result) {
@@ -398,7 +422,15 @@ export default class RegistrationWizard extends LightningElement {
     if (!ev) return null;
     const price = Number(ev.Ticket_Price__c ?? 0);
     const isPaid = price > 0;
-    let modeLabel = isPaid ? "Instant Checkout" : "Free Entry";
+    const seats = this.effectiveSeatCount;
+    const totalPrice = price * seats;
+    let modeLabel = isPaid
+      ? seats > 1
+        ? `Instant Checkout (${seats} seats)`
+        : "Instant Checkout"
+      : seats > 1
+        ? `Free Entry (${seats} seats)`
+        : "Free Entry";
     if (this.isVIPRequest) {
       modeLabel = isPaid ? "VIP Request (Pay if Approved)" : "VIP Request";
     } else if (this.isWaitlistRequest) {
@@ -408,9 +440,61 @@ export default class RegistrationWizard extends LightningElement {
       name: ev.Name,
       startDate: ev.Start_DateTime__c,
       isPaid,
-      priceLabel: isPaid ? `₹${price.toLocaleString("en-IN")}` : "Free",
+      seatCount: seats,
+      seatLabel: `${seats} ${seats === 1 ? "seat" : "seats"}`,
+      priceLabel: isPaid ? `₹${totalPrice.toLocaleString("en-IN")}` : "Free",
       modeLabel
     };
+  }
+
+  get maxSelectableSeats() {
+    const ev = this.selectedEvent;
+    if (!ev || Number(ev.Remaining_Seats__c ?? 0) <= 0) {
+      return 1;
+    }
+    return Math.max(
+      1,
+      Math.min(this.maxGroupSize, Math.floor(Number(ev.Remaining_Seats__c)))
+    );
+  }
+
+  get showGroupSeatSelector() {
+    const ev = this.selectedEvent;
+    return Boolean(
+      ev &&
+      Number(ev.Remaining_Seats__c ?? 0) > 0 &&
+      this.maxSelectableSeats > 1
+    );
+  }
+
+  get effectiveSeatCount() {
+    return this.showGroupSeatSelector
+      ? Math.min(Math.max(1, this.seatCount), this.maxSelectableSeats)
+      : 1;
+  }
+
+  get disableDecreaseSeats() {
+    return this.effectiveSeatCount <= 1 || this.isSubmitting;
+  }
+
+  get disableIncreaseSeats() {
+    return (
+      this.effectiveSeatCount >= this.maxSelectableSeats || this.isSubmitting
+    );
+  }
+
+  get hasAdditionalAttendees() {
+    return this.additionalAttendees.length > 0;
+  }
+
+  get successGroupCountLabel() {
+    return this.successGroupAttendees.length > 1
+      ? `${this.successGroupAttendees.length} passes issued`
+      : "";
+  }
+
+  get hasGroupAttendeeRefs() {
+    return this.successGroupAttendees.length > 1;
   }
 
   get isVIPRequest() {
@@ -430,7 +514,9 @@ export default class RegistrationWizard extends LightningElement {
   get submitLabel() {
     if (this.isSubmitting) return "Processing…";
     const price = Number(this.selectedEvent?.Ticket_Price__c ?? 0);
-    const formattedPrice = price > 0 ? `₹${price.toLocaleString("en-IN")}` : "";
+    const seats = this.effectiveSeatCount;
+    const total = price * seats;
+    const formattedPrice = total > 0 ? `₹${total.toLocaleString("en-IN")}` : "";
 
     if (this.isVIPRequest) {
       return price > 0
@@ -438,8 +524,12 @@ export default class RegistrationWizard extends LightningElement {
         : "Submit VIP Request";
     }
     if (this.isWaitlistRequest) return "Join Future Event List";
-    if (price > 0) return `Proceed to Pay ${formattedPrice} →`;
-    return "Reserve Free Seat ✓";
+    if (total > 0) {
+      return seats > 1
+        ? `Proceed to Pay ${formattedPrice} (${seats} seats) →`
+        : `Proceed to Pay ${formattedPrice} →`;
+    }
+    return seats > 1 ? `Reserve ${seats} Free Seats ✓` : "Reserve Free Seat ✓";
   }
 
   get messageClass() {
@@ -560,7 +650,11 @@ export default class RegistrationWizard extends LightningElement {
       const isFull = seats <= 0;
       const specialAllowed = event.Allow_Special_Requests__c;
       const unavailable = isFull && !specialAllowed;
-      const alreadyRegistered = this.registeredEventIds.includes(event.Id);
+      const registeredCount = this.registeredEventIds.filter(
+        (id) => id === event.Id
+      ).length;
+      const limitReached = registeredCount >= this.maxPerEmail;
+      const alreadyRegistered = registeredCount > 0;
       const selected = this.form.eventId === event.Id;
 
       const ticketPrice = Number(event.Ticket_Price__c ?? 0);
@@ -572,8 +666,8 @@ export default class RegistrationWizard extends LightningElement {
 
       let statusLabel, statusClass;
 
-      if (alreadyRegistered) {
-        statusLabel = "Already Registered";
+      if (limitReached) {
+        statusLabel = "Booking Limit Reached";
         statusClass = "status registered";
       } else if (!isFull) {
         statusLabel = `${seats} ${seats === 1 ? "seat" : "seats"} left`;
@@ -589,9 +683,9 @@ export default class RegistrationWizard extends LightningElement {
       let cardClass = "event-card";
       if (selected) cardClass += " selected";
       if (unavailable) cardClass += " unavailable";
-      if (alreadyRegistered) cardClass += " registered";
+      if (limitReached) cardClass += " registered";
 
-      const showSeatMeter = !isFull && !alreadyRegistered && maxSeats > 0;
+      const showSeatMeter = !isFull && !limitReached && maxSeats > 0;
       const pctFilled =
         maxSeats > 0
           ? Math.min(
@@ -604,6 +698,10 @@ export default class RegistrationWizard extends LightningElement {
         ...event,
         selected,
         alreadyRegistered,
+        registeredBadgeText:
+          registeredCount === 1
+            ? "1 booking on your email · You can still book another"
+            : `${registeredCount} bookings on your email`,
         statusLabel,
         statusClass,
         cardClass,
@@ -614,7 +712,7 @@ export default class RegistrationWizard extends LightningElement {
         showSeatMeter,
         seatBarStyle: `width: ${pctFilled}%`,
         seatCaption: `${seats} of ${maxSeats} seats available`,
-        disabled: alreadyRegistered || this.isSubmitting
+        disabled: limitReached || this.isSubmitting
       };
     });
   }
@@ -660,12 +758,53 @@ export default class RegistrationWizard extends LightningElement {
 
   handleInput(event) {
     const field = event.target.dataset.field;
+    const guestIndexRaw = event.target.dataset.guestIndex;
     const value = event.target.value;
-    this.form = { ...this.form, [field]: value };
+
+    if (guestIndexRaw !== undefined) {
+      const idx = Number(guestIndexRaw);
+      this.additionalAttendees = this.additionalAttendees.map((guest, i) => {
+        return i === idx ? { ...guest, [field]: value } : guest;
+      });
+    } else {
+      this.form = { ...this.form, [field]: value };
+    }
+
     this.message = "";
     this.showNoEventWarning = false;
     event.target.setCustomValidity("");
     event.target.reportValidity();
+  }
+
+  decreaseSeats() {
+    if (this.seatCount > 1) {
+      this.seatCount -= 1;
+      this.syncAdditionalAttendees();
+    }
+  }
+
+  increaseSeats() {
+    if (this.seatCount < this.maxSelectableSeats) {
+      this.seatCount += 1;
+      this.syncAdditionalAttendees();
+    }
+  }
+
+  syncAdditionalAttendees() {
+    const needed = Math.max(0, this.effectiveSeatCount - 1);
+    const next = [];
+    for (let i = 0; i < needed; i++) {
+      const existing = this.additionalAttendees[i] || {};
+      next.push({
+        key: `guest-${i + 2}`,
+        index: i,
+        label: `Attendee ${i + 2}`,
+        firstName: existing.firstName || "",
+        lastName: existing.lastName || "",
+        email: existing.email || ""
+      });
+    }
+    this.additionalAttendees = next;
   }
 
   handleSearchInput(event) {
@@ -733,6 +872,7 @@ export default class RegistrationWizard extends LightningElement {
         this.showNoEventWarning = true;
         return;
       }
+      this.syncAdditionalAttendees();
       this.step = 2;
       return;
     }
@@ -740,17 +880,31 @@ export default class RegistrationWizard extends LightningElement {
     if (this.step === 2) {
       if (!this.validateCurrentStep()) return;
 
+      this.repeatBookingWarning = "";
       this.isCheckingDuplicate = true;
       try {
         const regIds = await getRegisteredEventIds({
           email: this.form.email.trim().toLowerCase()
         });
         this.registeredEventIds = regIds || [];
-        if (this.registeredEventIds.includes(this.form.eventId)) {
+        const existingCount = this.registeredEventIds.filter(
+          (id) => id === this.form.eventId
+        ).length;
+        const primaryEmail = this.form.email.trim().toLowerCase();
+        const buyerSeatsInGroup =
+          1 +
+          this.additionalAttendees.filter(
+            (g) => (g.email || "").trim().toLowerCase() === primaryEmail
+          ).length;
+
+        if (existingCount + buyerSeatsInGroup > this.maxPerEmail) {
           const evName = this.selectedEvent?.Name || "this event";
-          this.message = `You already have an active registration for ${evName}. Click Back to choose another event.`;
+          this.message = `This email has reached the maximum of ${this.maxPerEmail} bookings for ${evName}.`;
           this.messageType = "warning";
           return;
+        }
+        if (existingCount > 0) {
+          this.repeatBookingWarning = `You already hold ${existingCount} active booking${existingCount === 1 ? "" : "s"} for this event on ${primaryEmail}. Submitting will add another reservation.`;
         }
       } catch {
         this.registeredEventIds = [];
@@ -777,8 +931,16 @@ export default class RegistrationWizard extends LightningElement {
     const selected = this.events.find((item) => item.Id === eventId);
 
     if (this.isSubmitting || this.isLoadingEvents || !selected) return;
-    if (this.registeredEventIds.includes(eventId)) return;
+    const registeredCount = this.registeredEventIds.filter(
+      (id) => id === eventId
+    ).length;
+    if (registeredCount >= this.maxPerEmail) return;
 
+    if (this.form.eventId !== eventId) {
+      this.seatCount = 1;
+      this.additionalAttendees = [];
+      this.repeatBookingWarning = "";
+    }
     this.form = { ...this.form, eventId };
     this.message = "";
     this.showNoEventWarning = false;
@@ -812,8 +974,11 @@ export default class RegistrationWizard extends LightningElement {
     this.successEventStartIso = "";
     this.successEventDescription = "";
     this.successBookingRef = "";
+    this.successGroupAttendees = [];
     this.showNoEventWarning = false;
     this.showCaptchaModal = false;
+
+    this.activeGroupKey = `CM-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 
     try {
       const data = {};
@@ -821,6 +986,14 @@ export default class RegistrationWizard extends LightningElement {
         data[key] = String(this.form[key] ?? "").trim();
       });
       data.email = data.email.toLowerCase();
+      data.groupKey = this.activeGroupKey;
+      if (this.additionalAttendees.length > 0) {
+        data.additionalAttendees = this.additionalAttendees.map((g) => ({
+          firstName: (g.firstName || "").trim(),
+          lastName: (g.lastName || "").trim(),
+          email: (g.email || "").trim().toLowerCase()
+        }));
+      }
       if (this.captchaToken) {
         data.captchaToken = this.captchaToken;
       }
@@ -864,7 +1037,11 @@ export default class RegistrationWizard extends LightningElement {
       if (paymentResponse && paymentResponse.status === "PAYMENT_REQUIRED") {
         this.message = "Preparing your secure Razorpay checkout...";
         this.messageType = "info";
-        await this.pollForPaymentLink(data.email, data.eventId);
+        await this.pollForPaymentLink(
+          data.email,
+          data.eventId,
+          this.activeGroupKey
+        );
         return;
       }
 
@@ -875,7 +1052,11 @@ export default class RegistrationWizard extends LightningElement {
           if (isPaidEvent && hasAvailableSeats) {
             this.message = "Preparing your secure Razorpay checkout...";
             this.messageType = "info";
-            await this.pollForPaymentLink(data.email, data.eventId);
+            await this.pollForPaymentLink(
+              data.email,
+              data.eventId,
+              this.activeGroupKey
+            );
           } else {
             this.isComplete = true;
           }
@@ -934,11 +1115,15 @@ export default class RegistrationWizard extends LightningElement {
 
   // ── Payment link polling ──────────────────────────────────────────────────
 
-  async pollForPaymentLink(email, eventId, attemptCount = 0) {
+  async pollForPaymentLink(email, eventId, groupKey = "", attemptCount = 0) {
     const maxAttempts = 10;
 
     try {
-      const response = await getPendingPaymentByEmail({ email, eventId });
+      const response = await getPendingPaymentByGroup({
+        email,
+        eventId,
+        groupKey
+      });
 
       if (response.status === "PAYMENT_REQUIRED" && response.paymentUrl) {
         this.checkoutUrl = response.paymentUrl;
@@ -951,7 +1136,12 @@ export default class RegistrationWizard extends LightningElement {
       ) {
         // eslint-disable-next-line @lwc/lwc/no-async-operation
         await new Promise((resolve) => setTimeout(resolve, 2000));
-        await this.pollForPaymentLink(email, eventId, attemptCount + 1);
+        await this.pollForPaymentLink(
+          email,
+          eventId,
+          groupKey,
+          attemptCount + 1
+        );
       } else if (response.status === "ERROR" || attemptCount >= maxAttempts) {
         this.message =
           "Payment link creation is taking longer than expected. Please check your email.";
@@ -1028,6 +1218,10 @@ export default class RegistrationWizard extends LightningElement {
   async resetForm() {
     this.mode = "register";
     this.form = { ...this.form, eventId: "" };
+    this.seatCount = 1;
+    this.additionalAttendees = [];
+    this.activeGroupKey = "";
+    this.repeatBookingWarning = "";
     this.step = 1;
     this.isComplete = false;
     this.resultStatus = "";
@@ -1041,6 +1235,7 @@ export default class RegistrationWizard extends LightningElement {
     this.successEventStartIso = "";
     this.successEventDescription = "";
     this.successBookingRef = "";
+    this.successGroupAttendees = [];
     this.eventSearchTerm = "";
     this.eventFilter = "ALL";
     this.showNoEventWarning = false;

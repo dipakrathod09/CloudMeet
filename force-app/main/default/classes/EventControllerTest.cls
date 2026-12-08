@@ -351,13 +351,26 @@ private class EventControllerTest {
     System.assertEquals('Confirmed', firstResult);
 
     Test.startTest();
+    PublicRegistrationService.maxRegistrationsPerEmailOverride = 2;
     String secondResult = EventController.registerCandidate(data);
+    String thirdBlockedResult = EventController.registerCandidate(data);
+    PublicRegistrationService.maxRegistrationsPerEmailOverride = null;
+
     String otherEventResult = EventController.registerCandidate(
       createPayload(secondEvent.Id, email)
     );
     Test.stopTest();
 
-    System.assertEquals('ALREADY_REGISTERED', secondResult);
+    System.assertEquals(
+      'Confirmed',
+      secondResult,
+      'Repeat registration on the same event must succeed below the configured cap.'
+    );
+    System.assertEquals(
+      'ALREADY_REGISTERED',
+      thirdBlockedResult,
+      'Registration exceeding maxRegistrationsPerEmail must be rejected.'
+    );
     System.assertEquals('Confirmed', otherEventResult);
 
     Integer opportunityCount = [
@@ -366,13 +379,13 @@ private class EventControllerTest {
       WHERE Event_Product__c = :eventRecord.Id AND Attendee__r.Email = :email
       WITH SYSTEM_MODE
     ];
-    System.assertEquals(1, opportunityCount);
+    System.assertEquals(2, opportunityCount);
     System.assertEquals(
-      2,
+      3,
       [SELECT COUNT() FROM Contact WHERE Email = :email WITH SYSTEM_MODE],
-      'Booking two different events should create two separate Contacts.'
+      'Each registration creates a separate Contact for manual CRM review/merge.'
     );
-    System.assertEquals(4, getRemainingSeats(eventRecord.Id));
+    System.assertEquals(3, getRemainingSeats(eventRecord.Id));
     System.assertEquals(4, getRemainingSeats(secondEvent.Id));
   }
 
@@ -1336,5 +1349,94 @@ private class EventControllerTest {
       updatedWaitlist.Status,
       'Notified waitlist lead must transition to Working - Contacted to prevent duplicate alerts.'
     );
+  }
+
+  @IsTest
+  static void testMultiPersonGroupFreeRegistration() {
+    Product2 ev = createEvent(
+      'Group Free Summit',
+      5,
+      true,
+      false,
+      System.now().addDays(14)
+    );
+
+    Map<String, Object> payload = createPayload(ev.Id, 'buyer.grp@example.com');
+    payload.put('groupKey', 'TEST-GRP-FREE-1');
+    payload.put(
+      'additionalAttendees',
+      new List<Object>{
+        new Map<String, Object>{
+          'firstName' => 'Guest',
+          'lastName' => 'Two',
+          'email' => 'guest2.grp@example.com'
+        },
+        new Map<String, Object>{
+          'firstName' => 'Guest',
+          'lastName' => 'Three',
+          'email' => 'guest3.grp@example.com'
+        }
+      }
+    );
+
+    Test.startTest();
+    String res = EventController.registerCandidate(payload);
+    Integer emailCalls = Limits.getEmailInvocations();
+    Test.stopTest();
+
+    System.assertEquals('Confirmed', res);
+    System.assertEquals(
+      1,
+      emailCalls,
+      'Group confirmation emails must batch into 1 sendEmail invocation.'
+    );
+    System.assertEquals(2, getRemainingSeats(ev.Id));
+    System.assertEquals(
+      3,
+      [
+        SELECT COUNT()
+        FROM Opportunity
+        WHERE Event_Product__c = :ev.Id AND Group_Key__c = 'TEST-GRP-FREE-1'
+        WITH SYSTEM_MODE
+      ]
+    );
+    System.assertEquals(
+      3,
+      [
+        SELECT COUNT()
+        FROM Lead
+        WHERE Event_Product__c = :ev.Id AND IsConverted = TRUE
+        WITH SYSTEM_MODE
+      ]
+    );
+
+    // Requesting more seats than remaining (2) must fail cleanly
+    Map<String, Object> oversizedPayload = createPayload(
+      ev.Id,
+      'buyer.over@example.com'
+    );
+    oversizedPayload.put(
+      'additionalAttendees',
+      new List<Object>{
+        new Map<String, Object>{
+          'firstName' => 'G',
+          'lastName' => '2',
+          'email' => 'g2@example.com'
+        },
+        new Map<String, Object>{
+          'firstName' => 'G',
+          'lastName' => '3',
+          'email' => 'g3@example.com'
+        }
+      }
+    );
+    Boolean rejected = false;
+    try {
+      EventController.registerCandidate(oversizedPayload);
+    } catch (AuraHandledException ex) {
+      rejected = true;
+    }
+    System.assertEquals(true, rejected);
+    System.assertEquals(2, getRemainingSeats(ev.Id));
   }
 }

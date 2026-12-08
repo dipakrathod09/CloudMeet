@@ -338,6 +338,128 @@ h2 {
   margin-bottom: 20px;
 }
 
+.group-seat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 18px;
+  background: var(--cm-bg, #f6f7f9);
+  border: 1px solid var(--cm-border, #e5e7eb);
+  border-radius: 12px;
+}
+
+.group-seat-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.group-seat-copy strong {
+  font-size: 14px;
+  color: var(--cm-fg, #333333);
+}
+
+.group-seat-copy span {
+  font-size: 13px;
+  color: var(--cm-muted-fg, #6b7280);
+}
+
+.seat-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--cm-card, #ffffff);
+  border: 1px solid var(--cm-border, #e5e7eb);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.seat-step-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: var(--cm-muted, #f3f4f6);
+  color: var(--cm-fg, #333333);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.seat-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.seat-step-value {
+  min-width: 20px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--cm-fg, #333333);
+}
+
+.co-attendees-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--cm-border, #e5e7eb);
+}
+
+.co-attendees-section h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cm-fg, #333333);
+}
+
+.co-attendee-card {
+  margin-top: 14px;
+  padding: 16px;
+  background: var(--cm-bg, #f6f7f9);
+  border: 1px solid var(--cm-border, #e5e7eb);
+  border-radius: 12px;
+}
+
+.co-attendee-title {
+  display: inline-block;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cm-primary, #4671b7);
+}
+
+.co-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.group-refs {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--cm-border, #e5e7eb);
+}
+
+.group-refs-heading {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cm-muted-fg, #6b7280);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+@media (max-width: 720px) {
+  .co-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .summary-eyebrow {
   display: block;
   font-size: 10px;

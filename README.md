@@ -31,17 +31,17 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
 
 ## Architecture Overview
 
-| Domain                      | Salesforce / Platform Layer                                       | Key Components                                                                                                                                                                                                    |
-| --------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Brand & Design System**   | Static Resource + LWR CSS                                         | `cloudmeetBrand` (logos, favicon, WOFF2 fonts), `styles.css`, `mainAppPage`                                                                                                                                       |
-| **Portal Shell**            | Experience Cloud LWR (`scopedHeaderAndFooter`)                    | `cmHeader` (Light/Dark/System switcher), `cmFooter`, cleaned `home` view                                                                                                                                          |
-| **Events**                  | `Product2` (`Event` RecordType) + `Event_Settings__mdt`           | `Family`, `Description`, `Max_Seats__c`, `Remaining_Seats__c`, `Ticket_Price__c`, `Start_DateTime__c`, `Allow_Special_Requests__c`, `Event_Settings.Default` (`Discovery_Window_Months__c`, `Portal_Base_URL__c`) |
-| **Registration & Tracking** | `Lead` & `Opportunity` (`Event_Registration` RecordType)          | `registrationWizard` (Hero, Event-first 3-step flow, Track Registration lookup), `PublicRegistrationService`, `EventController`, `LeadHandler`, `OpportunityHandler`                                              |
-| **Payments & Refunds**      | `Payment__c`, `Payment_Link_Request__e`, `Razorpay_Settings__mdt` | `RazorpayService`, `RazorpayWebhookResource`, `Refund_and_Cancel_Registration` Flow                                                                                                                               |
-| **VIP Approvals**           | `Lead.VIP_Lead_Approval`                                          | Post-approval Razorpay Payment Link + `VIP_Rejected_Leads` outreach                                                                                                                                               |
-| **Bot Protection**          | `reCAPTCHA_Settings__mdt`, `RecaptchaWidget.page`                 | `RecaptchaService`, Google reCAPTCHA v2 (`610px` modal + `siteverify`)                                                                                                                                            |
-| **Inbound Leads**           | Email Service + Public VF Form                                    | `InboundEmailToLeadHandler`, `EventInquiry.page`, `web-to-lead/event-inquiry.html`                                                                                                                                |
-| **Check-In & Analytics**    | `Opportunity.Checked_In__c`, `Checked_In_At__c`                   | `eventCheckIn`, `eventAnalyticsDashboard`, `EventCheckInService`, `EventAnalyticsService`                                                                                                                         |
+| Domain                      | Salesforce / Platform Layer                                       | Key Components                                                                                                                                                                                                                                                           |
+| --------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Brand & Design System**   | Static Resource + LWR CSS                                         | `cloudmeetBrand` (logos, favicon, WOFF2 fonts), `styles.css`, `mainAppPage`                                                                                                                                                                                              |
+| **Portal Shell**            | Experience Cloud LWR (`scopedHeaderAndFooter`)                    | `cmHeader` (Light/Dark/System switcher), `cmFooter`, cleaned `home` view                                                                                                                                                                                                 |
+| **Events**                  | `Product2` (`Event` RecordType) + `Event_Settings__mdt`           | `Family`, `Description`, `Max_Seats__c`, `Remaining_Seats__c`, `Ticket_Price__c`, `Start_DateTime__c`, `Allow_Special_Requests__c`, `Event_Settings.Default` (`Discovery_Window_Months__c`, `Max_Group_Size__c`, `Max_Registrations_Per_Email__c`, `Portal_Base_URL__c`) |
+| **Registration & Tracking** | `Lead` & `Opportunity` (`Event_Registration` RecordType)          | `registrationWizard` (Hero, Event-first 3-step flow, Track Registration lookup), `PublicRegistrationService`, `EventController`, `LeadHandler`, `OpportunityHandler`                                                                                                     |
+| **Payments & Refunds**      | `Payment__c`, `Payment_Link_Request__e`, `Razorpay_Settings__mdt` | `RazorpayService`, `RazorpayWebhookResource`, `Refund_and_Cancel_Registration` Flow                                                                                                                                                                                      |
+| **VIP Approvals**           | `Lead.VIP_Lead_Approval`                                          | Post-approval Razorpay Payment Link + `VIP_Rejected_Leads` outreach                                                                                                                                                                                                      |
+| **Bot Protection**          | `reCAPTCHA_Settings__mdt`, `RecaptchaWidget.page`                 | `RecaptchaService`, Google reCAPTCHA v2 (`610px` modal + `siteverify`)                                                                                                                                                                                                   |
+| **Inbound Leads**           | Email Service + Public VF Form                                    | `InboundEmailToLeadHandler`, `EventInquiry.page`, `web-to-lead/event-inquiry.html`                                                                                                                                                                                       |
+| **Check-In & Analytics**    | `Opportunity.Checked_In__c`, `Checked_In_At__c`                   | `eventCheckIn`, `eventAnalyticsDashboard`, `EventCheckInService`, `EventAnalyticsService`                                                                                                                                                                                |
 
 ---
 
@@ -50,17 +50,16 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
 ### 1. CloudMeet Portal Experience (`cmHeader`, `cmFooter`, `registrationWizard`)
 
 - **Calm UI Brand Shell:** Sticky 72px desktop / 64px mobile header with automatic Light/Dark CloudMeet logos, navigation (`Explore Events`, `Track Registration`, `Contact Us`), theme switcher, and minimal footer.
-- **Event-First 3-Step Registration:**
-  - **Hero & Discovery:** Highlights the _Discover · Register · Connect_ flow alongside live upcoming events, category pills (`Product2.Family`), search, filter chips (**All**, **Free**, **Paid**, **Open Seats**), and capacity meters.
-  - **Step 2 (`Your Details`):** Personal details with early duplicate-registration checking once email is entered.
-  - **Step 3 (`Background & Pay`):** Registration Summary Card, professional fields, dynamic pricing/VIP/waitlist CTA buttons, and a **`610px` Google reCAPTCHA v2 Security Modal** that auto-submits once verified.
+- **Event-First 3-Step Registration (Single, Group & Repeat):**
+  - **Hero & Discovery:** Highlights the _Discover · Register · Connect_ flow alongside live upcoming events, category pills (`Product2.Family`), search, filter chips (**All**, **Free**, **Paid**, **Open Seats**), capacity meters, and an attendee-count selector (`1` up to `Max_Group_Size__c`, capped by remaining seats).
+  - **Step 2 (`Your Details` & Additional Attendees):** Collects Primary Buyer details plus co-attendee rows (`First Name`, `Last Name`, `Email`) when booking multiple seats, and supports repeat bookings per email up to `Max_Registrations_Per_Email__c`.
+  - **Step 3 (`Background & Pay`):** Registration Summary Card showing total group pricing, repeat-booking notice when applicable, professional fields, dynamic pricing/VIP/waitlist CTA buttons, and a **`610px` Google reCAPTCHA v2 Security Modal** that auto-submits once verified.
 - **Track Registration & Calendar Invite:** Privacy-safe status lookup (`PublicRegistrationService.lookupRegistration`) requiring **Email** + **Booking Reference or Last Name**; confirmed bookings include `.ics` calendar invites (email attachment + client-side `.ics` download and **Add to Google Calendar** links).
 - **Waitlist Seat-Reopened Alerts:** When a cancellation/refund frees a seat on a previously full upcoming event, open `Event Waitlist` Leads are automatically notified via email and transitioned to `Working - Contacted`.
 
 ### 2. Lead-First Conversion & Soft Duplicate Handling
 
-- **One Lead per Registration:** Guest registrations create a `Lead` first; paid registrations convert the `Lead` into `Account`, `Contact`, and `Opportunity` **only after payment succeeds** (preventing orphan Opportunities or premature seat deduction).
-- **Soft Duplicate Warnings:** Active `DuplicateRule`s across `Lead`, `Contact`, and `Account` use `Allow` + `Alert` + `Report`, paired with `Potential_Duplicate__c` and `Duplicate_Warning__c` flags on `Lead` and `Opportunity`.
+- **Multi-Person Group Leads & Manual Merge Ready:** Multi-person and repeat registrations create separate `Lead` records linked via `Group_Key__c` and `Primary_Group_Lead__c` (only Lead #1 triggers one Razorpay link for `N × Ticket_Price__c`), bulk-convert into individual Accounts/Contacts/Opportunities on confirmation (`Group_Payment__c` for per-seat partial refunds), and surface `Allow + Alert + Report` duplicate warnings (`Potential_Duplicate__c`, `Duplicate_Warning__c`) for CRM review and manual merge.
 
 ### 3. Razorpay Payments, Webhooks & Refunds
 
@@ -139,7 +138,7 @@ sf org login web -a EventOrg
 # If updating Apex classes referenced by the hourly reminder job, abort it first:
 "for (CronTrigger ct : [SELECT Id FROM CronTrigger WHERE CronJobDetail.Name = 'Event 24-Hour Reminder Hourly']) { System.abortJob(ct.Id); }" | sf apex run --target-org EventOrg
 
-# Deploy metadata and run all local Apex tests (58/58 passing)
+# Deploy metadata and run all local Apex tests (61/61 passing)
 sf project deploy start --source-dir force-app --test-level RunLocalTests --target-org EventOrg
 
 # Run local LWC lint & Jest unit tests (GitHub Actions CI: .github/workflows/ci.yml)

@@ -11,6 +11,14 @@
         <value xsi:type="xsd:double">4</value>
     </values>
     <values>
+        <field>Max_Group_Size__c</field>
+        <value xsi:type="xsd:double">5</value>
+    </values>
+    <values>
+        <field>Max_Registrations_Per_Email__c</field>
+        <value xsi:type="xsd:double">5</value>
+    </values>
+    <values>
         <field>Portal_Base_URL__c</field>
         <value
       xsi:type="xsd:string"

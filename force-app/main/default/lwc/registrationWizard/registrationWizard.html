@@ -362,8 +362,7 @@
                       </template>
                       <template lwc:if={event.alreadyRegistered}>
                         <span class="registered-badge"
-                          >&#10003;&nbsp;Already registered with this
-                          email</span
+                          >&#10003;&nbsp;{event.registeredBadgeText}</span
                         >
                       </template>
                     </div>
@@ -375,6 +374,43 @@
             <template lwc:if={showEmptyEvents}>
               <div class="notice">
                 No upcoming events match your filter right now.
+              </div>
+            </template>
+
+            <template lwc:if={showGroupSeatSelector}>
+              <div class="group-seat-bar">
+                <div class="group-seat-copy">
+                  <strong>Number of Attendees</strong>
+                  <span
+                    >Register yourself or a group (up to {maxSelectableSeats}
+                    seats)</span
+                  >
+                </div>
+                <div
+                  class="seat-stepper"
+                  role="group"
+                  aria-label="Number of attendees"
+                >
+                  <button
+                    type="button"
+                    class="seat-step-btn"
+                    onclick={decreaseSeats}
+                    disabled={disableDecreaseSeats}
+                    aria-label="Decrease attendees"
+                  >
+                    &minus;
+                  </button>
+                  <span class="seat-step-value">{effectiveSeatCount}</span>
+                  <button
+                    type="button"
+                    class="seat-step-btn"
+                    onclick={increaseSeats}
+                    disabled={disableIncreaseSeats}
+                    aria-label="Increase attendees"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
             </template>
 
@@ -391,7 +427,10 @@
               <div class="mini-event-bar">
                 <span class="mini-label">Selected:</span>
                 <strong>{selectedEventSummary.name}</strong>
-                <span class="mini-pill">{selectedEventSummary.priceLabel}</span>
+                <span class="mini-pill"
+                  >{selectedEventSummary.priceLabel} &bull;
+                  {selectedEventSummary.seatLabel}</span
+                >
               </div>
             </template>
 
@@ -449,6 +488,55 @@
               >
               </lightning-input>
             </div>
+
+            <template lwc:if={hasAdditionalAttendees}>
+              <div class="co-attendees-section">
+                <h3>Additional Attendees</h3>
+                <p class="subtitle">
+                  Each attendee receives their own CloudMeet QR pass and
+                  calendar invite.
+                </p>
+                <template for:each={additionalAttendees} for:item="guest">
+                  <div key={guest.key} class="co-attendee-card">
+                    <span class="co-attendee-title">{guest.label}</span>
+                    <div class="form-grid co-grid">
+                      <lightning-input
+                        label="First Name"
+                        data-field="firstName"
+                        data-guest-index={guest.index}
+                        value={guest.firstName}
+                        maxlength="40"
+                        onchange={handleInput}
+                        required
+                      >
+                      </lightning-input>
+                      <lightning-input
+                        label="Last Name"
+                        data-field="lastName"
+                        data-guest-index={guest.index}
+                        value={guest.lastName}
+                        maxlength="80"
+                        onchange={handleInput}
+                        required
+                      >
+                      </lightning-input>
+                      <lightning-input
+                        type="email"
+                        label="Email Address"
+                        data-field="email"
+                        data-guest-index={guest.index}
+                        value={guest.email}
+                        maxlength="80"
+                        placeholder="guest@example.com"
+                        onchange={handleInput}
+                        required
+                      >
+                      </lightning-input>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </template>
           </template>
 
           <!-- ─── STEP 3: PROFESSIONAL & CONFIRM ─── -->
@@ -512,6 +600,11 @@
                 <strong>join our future events list</strong> so we can reach out
                 when seats or new events open.
               </div>
+            </template>
+
+            <!-- Repeat booking notice -->
+            <template lwc:if={repeatBookingWarning}>
+              <div class="notice">{repeatBookingWarning}</div>
             </template>
 
             <div class="form-grid">
@@ -588,7 +681,24 @@
                       <strong>{successEventDate}</strong>
                     </div>
                   </template>
-                  <template lwc:if={successBookingRef}>
+                  <template lwc:if={hasGroupAttendeeRefs}>
+                    <div class="group-refs">
+                      <span class="group-refs-heading"
+                        >{successGroupCountLabel}</span
+                      >
+                      <template for:each={successGroupAttendees} for:item="att">
+                        <div key={att.bookingReference} class="detail-row">
+                          <span>{att.name}</span>
+                          <strong
+                            ><code class="cm-mono"
+                              >{att.bookingReference}</code
+                            ></strong
+                          >
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                  <template lwc:elseif={successBookingRef}>
                     <div class="detail-row">
                       <span>Booking Reference</span>
                       <strong
