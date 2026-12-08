@@ -138,7 +138,7 @@ sf org login web -a EventOrg
 # If updating Apex classes referenced by the hourly reminder job, abort it first:
 "for (CronTrigger ct : [SELECT Id FROM CronTrigger WHERE CronJobDetail.Name = 'Event 24-Hour Reminder Hourly']) { System.abortJob(ct.Id); }" | sf apex run --target-org EventOrg
 
-# Deploy metadata and run all local Apex tests (61/61 passing)
+# Deploy metadata and run all local Apex tests (62/62 passing)
 sf project deploy start --source-dir force-app --test-level RunLocalTests --target-org EventOrg
 
 # Run local LWC lint & Jest unit tests (GitHub Actions CI: .github/workflows/ci.yml)

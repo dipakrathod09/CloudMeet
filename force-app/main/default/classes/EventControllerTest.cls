@@ -1439,4 +1439,65 @@ private class EventControllerTest {
     System.assertEquals(true, rejected);
     System.assertEquals(2, getRemainingSeats(ev.Id));
   }
+
+  @IsTest
+  static void testAuraEnabledMapObjectObjectGroupPayload() {
+    Product2 ev = createEvent(
+      'Aura Group Event',
+      4,
+      true,
+      false,
+      System.now().addDays(14)
+    );
+
+    Map<String, Object> auraShapePayload = createPayload(
+      ev.Id,
+      'aura.buyer@example.com'
+    );
+    auraShapePayload.put('groupKey', 'TEST-AURA-MAP-01');
+    auraShapePayload.put('seatCount', '2');
+    auraShapePayload.put(
+      'additionalAttendees',
+      new List<Object>{
+        new Map<Object, Object>{
+          'firstName' => 'Aura',
+          'lastName' => 'Guest',
+          'email' => 'aura.guest@example.com'
+        }
+      }
+    );
+
+    Test.startTest();
+    System.assertEquals(
+      'Confirmed',
+      EventController.registerCandidate(auraShapePayload)
+    );
+    Test.stopTest();
+
+    System.assertEquals(2, getRemainingSeats(ev.Id));
+    System.assertEquals(
+      2,
+      [
+        SELECT COUNT()
+        FROM Opportunity
+        WHERE Event_Product__c = :ev.Id AND Group_Key__c = 'TEST-AURA-MAP-01'
+        WITH SYSTEM_MODE
+      ],
+      'Both buyer and co-attendee deserialized from Map<Object, Object> must be booked.'
+    );
+
+    // Mismatched seatCount must fail explicitly instead of silently charging 1 seat
+    Map<String, Object> mismatched = createPayload(
+      ev.Id,
+      'mismatch@example.com'
+    );
+    mismatched.put('seatCount', '2');
+    Boolean mismatchThrown = false;
+    try {
+      EventController.registerCandidate(mismatched);
+    } catch (AuraHandledException ex) {
+      mismatchThrown = true;
+    }
+    System.assertEquals(true, mismatchThrown);
+  }
 }

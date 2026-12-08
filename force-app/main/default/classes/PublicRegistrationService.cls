@@ -281,26 +281,30 @@ public without sharing class PublicRegistrationService {
     );
 
     Object rawExtra = data.get('additionalAttendees');
-    if (rawExtra == null) {
-      return attendees;
-    }
-
-    List<Object> extraList;
+    List<Object> extraList = new List<Object>();
     if (rawExtra instanceof List<Object>) {
       extraList = (List<Object>) rawExtra;
     } else if (
       rawExtra instanceof String && String.isNotBlank((String) rawExtra)
     ) {
       extraList = (List<Object>) JSON.deserializeUntyped((String) rawExtra);
-    } else {
-      return attendees;
     }
 
     for (Object item : extraList) {
-      if (!(item instanceof Map<String, Object>)) {
+      Map<String, Object> guest;
+      if (item instanceof Map<String, Object>) {
+        guest = (Map<String, Object>) item;
+      } else if (item instanceof Map<Object, Object>) {
+        guest = new Map<String, Object>();
+        Map<Object, Object> rawGuest = (Map<Object, Object>) item;
+        for (Object k : rawGuest.keySet()) {
+          if (k != null) {
+            guest.put(String.valueOf(k), rawGuest.get(k));
+          }
+        }
+      } else {
         continue;
       }
-      Map<String, Object> guest = (Map<String, Object>) item;
       String fName = getText(guest, 'firstName');
       String lName = getText(guest, 'lastName');
       String gEmail = getText(guest, 'email').toLowerCase();
@@ -344,6 +348,19 @@ public without sharing class PublicRegistrationService {
         'You can register at most ' +
           getMaxGroupSize() +
           ' people per group booking.'
+      );
+    }
+
+    String seatCountStr = getText(data, 'seatCount');
+    if (
+      String.isNotBlank(seatCountStr) &&
+      Pattern.matches('^[0-9]{1,2}$', seatCountStr) &&
+      Integer.valueOf(seatCountStr) != attendees.size()
+    ) {
+      throw new AuraHandledException(
+        'Attendee details must be filled for all ' +
+          seatCountStr +
+          ' selected seats.'
       );
     }
 

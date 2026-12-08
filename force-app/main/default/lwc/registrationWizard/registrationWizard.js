@@ -987,6 +987,7 @@ export default class RegistrationWizard extends LightningElement {
       });
       data.email = data.email.toLowerCase();
       data.groupKey = this.activeGroupKey;
+      data.seatCount = String(this.effectiveSeatCount);
       if (this.additionalAttendees.length > 0) {
         data.additionalAttendees = this.additionalAttendees.map((g) => ({
           firstName: (g.firstName || "").trim(),
