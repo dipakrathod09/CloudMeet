@@ -591,6 +591,13 @@ export default class RegistrationWizard extends LightningElement {
   get isPaymentTransition() {
     return this.isPreparingCheckout || this.isVerifyingPayment;
   }
+  get showSubmittingSpinner() {
+    return (
+      this.isSubmitting &&
+      !this.isPaymentTransition &&
+      !this.showCheckoutOverlay
+    );
+  }
 
   get paymentTransitionTitle() {
     if (this.isPreparingCheckout) {
