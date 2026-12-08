@@ -614,11 +614,12 @@ public without sharing class RazorpayService {
         update as system leadRecord;
 
         // Send email with payment link
-        sendPaymentLinkEmail(
+        RazorpayService.sendCheckoutEmail(
           leadRecord,
           leadRecord.Event_Product__r,
           totalAmount,
-          response.short_url
+          response.short_url,
+          expiryMinutes
         );
       } catch (Exception ex) {
         System.debug(
@@ -653,90 +654,95 @@ public without sharing class RazorpayService {
         }
       }
     }
+  }
 
-    private void sendPaymentLinkEmail(
-      Lead leadRecord,
-      Product2 eventProduct,
-      Decimal amount,
-      String paymentUrl
-    ) {
-      try {
-        List<OrgWideEmailAddress> owes = [
-          SELECT Id
-          FROM OrgWideEmailAddress
-          WHERE Address = 'workevoqdipak@gmail.com'
-          WITH SYSTEM_MODE
-          LIMIT 1
-        ];
-
-        String greeting = String.isBlank(leadRecord.FirstName)
-          ? 'there'
-          : leadRecord.FirstName;
-        String eventName = eventProduct != null
-          ? eventProduct.Name
-          : 'the event';
-        String amountLabel = amount != null
-          ? 'INR ' + amount.setScale(2).format()
-          : '';
-        Integer mins = expiryMinutes != null
-          ? expiryMinutes
-          : DEFAULT_EXPIRY_MINUTES;
-        String expiryLabel = (mins >= 60 &&
-          Math.mod(mins, 60) == 0)
-          ? (mins / 60) + ((mins / 60) == 1 ? ' hour' : ' hours')
-          : mins + ' minutes';
-
-        String subject = leadRecord.Is_VIP_Request__c
-          ? 'VIP Access Approved — Complete Payment for ' + eventName
-          : 'Complete Your Payment for ' + eventName;
-
-        String intro = leadRecord.Is_VIP_Request__c
-          ? 'Great news! Our Event Coordinator has approved your VIP request for ' +
-            eventName +
-            '.\n\n' +
-            'Please complete your payment' +
-            (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
-            ' within ' +
-            expiryLabel +
-            ' to lock in your VIP pass and receive your confirmation email:\n'
-          : 'Thank you for registering for ' +
-            eventName +
-            '!\n\n' +
-            'Your registration is currently pending payment. Please complete your payment' +
-            (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
-            ' within ' +
-            expiryLabel +
-            ' to confirm your seat:\n';
-
-        String body =
-          'Hi ' +
-          greeting +
-          ',\n\n' +
-          intro +
-          paymentUrl +
-          '\n\n' +
-          'Once payment succeeds, your seat will be confirmed immediately and we will email your booking reference.\n\n' +
-          'Warm regards,\n' +
-          'The Events Team';
-
-        Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
-        mail.setToAddresses(new List<String>{ leadRecord.Email });
-        mail.setSubject(subject);
-        mail.setPlainTextBody(body);
-
-        if (!owes.isEmpty()) {
-          mail.setOrgWideEmailAddressId(owes[0].Id);
-        }
-
-        PublicRegistrationService.dispatchEmails(
-          new List<Messaging.SingleEmailMessage>{ mail }
-        );
-      } catch (Exception ex) {
-        System.debug(
-          LoggingLevel.ERROR,
-          'Payment link email failed: ' + ex.getMessage()
-        );
+  /**
+   * Sends the Razorpay payment/checkout email for standard and VIP-approved Leads.
+   */
+  public static void sendCheckoutEmail(
+    Lead leadRecord,
+    Product2 eventProduct,
+    Decimal amount,
+    String paymentUrl,
+    Integer expiryMinutes
+  ) {
+    try {
+      if (leadRecord == null || String.isBlank(leadRecord.Email)) {
+        return;
       }
+      List<OrgWideEmailAddress> owes = [
+        SELECT Id
+        FROM OrgWideEmailAddress
+        WHERE Address = 'workevoqdipak@gmail.com'
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+
+      String greeting = String.isBlank(leadRecord.FirstName)
+        ? 'there'
+        : leadRecord.FirstName;
+      String eventName = eventProduct != null ? eventProduct.Name : 'the event';
+      String amountLabel = amount != null
+        ? 'INR ' + amount.setScale(2).format()
+        : '';
+      Integer mins = expiryMinutes != null
+        ? expiryMinutes
+        : DEFAULT_EXPIRY_MINUTES;
+      String expiryLabel = (mins >= 60 &&
+        Math.mod(mins, 60) == 0)
+        ? (mins / 60) + ((mins / 60) == 1 ? ' hour' : ' hours')
+        : mins + ' minutes';
+
+      String subject = leadRecord.Is_VIP_Request__c
+        ? 'VIP Access Approved — Complete Payment for ' + eventName
+        : 'Complete Your Payment for ' + eventName;
+
+      String intro = leadRecord.Is_VIP_Request__c
+        ? 'Great news! Our Event Coordinator has approved your VIP request for ' +
+          eventName +
+          '.\n\n' +
+          'Please complete your payment' +
+          (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
+          ' within ' +
+          expiryLabel +
+          ' to lock in your VIP pass and receive your confirmation email:\n'
+        : 'Thank you for registering for ' +
+          eventName +
+          '!\n\n' +
+          'Your registration is currently pending payment. Please complete your payment' +
+          (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
+          ' within ' +
+          expiryLabel +
+          ' to confirm your seat:\n';
+
+      String body =
+        'Hi ' +
+        greeting +
+        ',\n\n' +
+        intro +
+        paymentUrl +
+        '\n\n' +
+        'Once payment succeeds, your seat will be confirmed immediately and we will email your booking reference.\n\n' +
+        'Warm regards,\n' +
+        'The Events Team';
+
+      Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+      mail.setToAddresses(new List<String>{ leadRecord.Email });
+      mail.setSubject(subject);
+      mail.setPlainTextBody(body);
+
+      if (!owes.isEmpty()) {
+        mail.setOrgWideEmailAddressId(owes[0].Id);
+      }
+
+      PublicRegistrationService.dispatchEmails(
+        new List<Messaging.SingleEmailMessage>{ mail }
+      );
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Payment link email failed: ' + ex.getMessage()
+      );
     }
   }
 

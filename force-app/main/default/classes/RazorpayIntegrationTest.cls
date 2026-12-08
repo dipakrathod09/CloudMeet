@@ -1163,4 +1163,73 @@ private class RazorpayIntegrationTest {
       [SELECT IsConverted FROM Lead WHERE Id = :leadRec.Id].IsConverted
     );
   }
+
+  @IsTest
+  static void testVIPApprovalBuildsPortalCheckoutUrlAndConvertsViaOrderModal() {
+    Product2 vipEvent = createPaidEvent('VIP Order Gala', 1, 499, true);
+    vipEvent.Remaining_Seats__c = 0;
+    update as system vipEvent;
+
+    Lead vipLead = new Lead(
+      FirstName = 'Vip',
+      LastName = 'Modal',
+      Email = 'vip.modal@example.com',
+      Company = 'VIP Ventures',
+      Status = 'Pending VIP Approval',
+      LeadSource = 'Event Registration',
+      Event_Product__c = vipEvent.Id,
+      Is_VIP_Request__c = true
+    );
+    insert as system vipLead;
+
+    vipLead.Status = 'VIP Approved - Awaiting Payment';
+    update as system vipLead;
+
+    Lead approved = [
+      SELECT Group_Key__c, Payment_URL__c
+      FROM Lead
+      WHERE Id = :vipLead.Id
+      WITH SYSTEM_MODE
+    ];
+    System.assertNotEquals(null, approved.Group_Key__c);
+    System.assert(
+      approved.Payment_URL__c.contains('checkoutLeadId=' + vipLead.Id),
+      'VIP approval must generate signed portal checkout URL without hitting /v1/payment_links.'
+    );
+
+    String token = PublicRegistrationService.signCheckoutToken(
+      vipLead.Id,
+      approved.Group_Key__c
+    );
+
+    Test.setMock(HttpCalloutMock.class, new RazorpayHttpMock());
+    Test.startTest();
+    Map<String, Object> modalOrder = PublicRegistrationService.createCheckoutOrder(
+      vipLead.Id,
+      approved.Group_Key__c,
+      token
+    );
+    Test.stopTest();
+
+    System.assertEquals('OPEN_MODAL', modalOrder.get('status'));
+    System.assertEquals('order_test_001', modalOrder.get('orderId'));
+
+    Map<String, Object> confirmRes = PublicRegistrationService.confirmOrderPayment(
+      vipLead.Id,
+      approved.Group_Key__c,
+      token,
+      'order_test_001',
+      'pay_vip_001'
+    );
+
+    System.assertEquals('CONFIRMED', confirmRes.get('status'));
+    Opportunity convertedOpp = [
+      SELECT StageName, Payment_Status__c
+      FROM Opportunity
+      WHERE Event_Product__c = :vipEvent.Id
+      LIMIT 1
+    ];
+    System.assertEquals('Approved', convertedOpp.StageName);
+    System.assertEquals('Paid', convertedOpp.Payment_Status__c);
+  }
 }

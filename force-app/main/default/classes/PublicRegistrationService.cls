@@ -703,6 +703,23 @@ public without sharing class PublicRegistrationService {
     return EncodingUtil.convertToHex(mac);
   }
 
+  public static String buildPortalCheckoutUrl(Id leadId, String groupKey) {
+    String baseUrl = getPortalBaseUrl();
+    String token = signCheckoutToken(leadId, groupKey);
+    if (String.isBlank(baseUrl) || String.isBlank(token)) {
+      return null;
+    }
+    String sep = baseUrl.contains('?') ? '&' : '?';
+    return baseUrl +
+      sep +
+      'checkoutLeadId=' +
+      EncodingUtil.urlEncode(String.valueOf(leadId), 'UTF-8') +
+      '&groupKey=' +
+      EncodingUtil.urlEncode(groupKey, 'UTF-8') +
+      '&token=' +
+      EncodingUtil.urlEncode(token, 'UTF-8');
+  }
+
   public static Boolean verifyCheckoutToken(
     Id leadId,
     String groupKey,
@@ -770,7 +787,7 @@ public without sharing class PublicRegistrationService {
       WHERE
         Id = :parsedLeadId
         AND Group_Key__c = :cleanGroupKey
-        AND Status = 'Pending Payment'
+        AND Status IN ('Pending Payment', 'VIP Approved - Awaiting Payment')
         AND IsConverted = FALSE
       WITH SYSTEM_MODE
       LIMIT 1
@@ -2702,6 +2719,7 @@ public without sharing class PublicRegistrationService {
         LastName,
         Status,
         LeadSource,
+        Group_Key__c,
         Is_VIP_Request__c,
         Payment_URL__c,
         Event_Product__r.Name,
@@ -2742,10 +2760,17 @@ public without sharing class PublicRegistrationService {
         tone = 'error';
       }
 
-      String payUrl = (l.Status == 'Pending Payment' ||
-        l.Status == 'VIP Approved - Awaiting Payment')
-        ? l.Payment_URL__c
-        : null;
+      String payUrl = null;
+      if (
+        l.Status == 'Pending Payment' ||
+        l.Status == 'VIP Approved - Awaiting Payment'
+      ) {
+        payUrl = String.isNotBlank(l.Payment_URL__c)
+          ? l.Payment_URL__c
+          : (String.isNotBlank(l.Group_Key__c)
+              ? buildPortalCheckoutUrl(l.Id, l.Group_Key__c)
+              : null);
+      }
 
       results.add(
         new Map<String, Object>{

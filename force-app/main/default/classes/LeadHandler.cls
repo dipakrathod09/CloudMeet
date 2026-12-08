@@ -130,14 +130,73 @@ public without sharing class LeadHandler {
   }
 
   /**
-   * Handles VIP approved leads by requesting payment links.
+   * Handles VIP approved leads by generating a signed Portal Orders Checkout URL
+   * instead of hitting Razorpay's test-mode Payment Links cap.
    */
   private static void handleVIPApprovedLeads(List<Lead> approvedLeads) {
+    Set<Id> vipIds = new Set<Id>();
     for (Lead leadRecord : approvedLeads) {
       if (String.isNotBlank(leadRecord.Event_Product__c)) {
-        // Request payment link with 48-hour expiry for VIP
-        publishPaymentLinkRequest(leadRecord.Id, VIP_PAYMENT_EXPIRY_HOURS * 60);
+        vipIds.add(leadRecord.Id);
       }
+    }
+    if (vipIds.isEmpty()) {
+      return;
+    }
+
+    List<Lead> toUpdate = new List<Lead>();
+    for (Lead l : [
+      SELECT
+        Id,
+        FirstName,
+        LastName,
+        Email,
+        Group_Key__c,
+        Payment_URL__c,
+        Is_VIP_Request__c,
+        Event_Product__c,
+        Event_Product__r.Name,
+        Event_Product__r.Ticket_Price__c
+      FROM Lead
+      WHERE Id IN :vipIds
+      WITH SYSTEM_MODE
+    ]) {
+      if (
+        l.Event_Product__r?.Ticket_Price__c == null ||
+        l.Event_Product__r.Ticket_Price__c <= 0
+      ) {
+        continue;
+      }
+
+      String groupKey = String.isNotBlank(l.Group_Key__c)
+        ? l.Group_Key__c
+        : 'VIP-' + String.valueOf(l.Id);
+      String checkoutUrl = PublicRegistrationService.buildPortalCheckoutUrl(
+        l.Id,
+        groupKey
+      );
+      if (String.isNotBlank(checkoutUrl)) {
+        toUpdate.add(
+          new Lead(
+            Id = l.Id,
+            Group_Key__c = groupKey,
+            Payment_URL__c = checkoutUrl
+          )
+        );
+        RazorpayService.sendCheckoutEmail(
+          l,
+          l.Event_Product__r,
+          l.Event_Product__r.Ticket_Price__c,
+          checkoutUrl,
+          VIP_PAYMENT_EXPIRY_HOURS * 60
+        );
+      } else {
+        publishPaymentLinkRequest(l.Id, VIP_PAYMENT_EXPIRY_HOURS * 60);
+      }
+    }
+
+    if (!toUpdate.isEmpty()) {
+      Database.update(toUpdate, false, AccessLevel.SYSTEM_MODE);
     }
   }
 

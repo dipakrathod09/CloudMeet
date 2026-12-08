@@ -163,18 +163,112 @@ export default class RegistrationWizard extends LightningElement {
     window.addEventListener("cmnavigate", this._boundNavHandler);
 
     const params = new URLSearchParams(window.location.search);
+    const checkoutLeadId = params.get("checkoutLeadId");
+    const checkoutGroupKey = params.get("groupKey");
+    const checkoutToken = params.get("token");
     const razorpayLinkId = params.get("razorpay_payment_link_id");
     const razorpayStatus = params.get("razorpay_payment_link_status") || "";
 
-    if (razorpayLinkId) {
+    if (checkoutLeadId && checkoutGroupKey && checkoutToken) {
+      this.stripQueryParams();
+      this.resumePortalCheckout(
+        checkoutLeadId,
+        checkoutGroupKey,
+        checkoutToken
+      );
+    } else if (razorpayLinkId) {
       this.mode = "register";
       this.isVerifyingPayment = true;
       this.paymentCallbackStatus = razorpayStatus.toLowerCase();
       this.activePaymentLinkId = razorpayLinkId;
       this.checkPaymentStatus(razorpayLinkId);
-      const cleanUrl = window.location.origin + window.location.pathname;
-      window.history.replaceState({}, document.title, cleanUrl);
+      this.stripQueryParams();
     }
+  }
+
+  stripQueryParams() {
+    const cleanUrl = window.location.origin + window.location.pathname;
+    window.history.replaceState({}, document.title, cleanUrl);
+  }
+
+  async resumePortalCheckout(leadId, groupKey, checkoutToken) {
+    this.mode = "register";
+    this.step = 3;
+    this.isSubmitting = true;
+    this.isPreparingCheckout = true;
+    this.message = "";
+    try {
+      const orderRes = await createCheckoutOrder({
+        leadId,
+        groupKey,
+        checkoutToken
+      });
+      if (
+        this.openModalFromOrderResponse(
+          leadId,
+          groupKey,
+          checkoutToken,
+          orderRes,
+          ""
+        )
+      ) {
+        return;
+      }
+      this.message =
+        "This payment session has already been completed or expired. Use Track Registration to check your booking.";
+      this.messageType = "warning";
+    } catch (err) {
+      this.message =
+        err?.body?.message ||
+        "Unable to initialize payment checkout. Please try again.";
+      this.messageType = "error";
+    } finally {
+      if (!this.showCheckoutOverlay) {
+        this.isPreparingCheckout = false;
+        this.isSubmitting = false;
+      }
+    }
+  }
+
+  openModalFromOrderResponse(
+    leadId,
+    groupKey,
+    checkoutToken,
+    orderRes,
+    fallbackEmail
+  ) {
+    if (
+      !orderRes ||
+      orderRes.status !== "OPEN_MODAL" ||
+      !orderRes.orderId ||
+      !orderRes.keyId
+    ) {
+      return false;
+    }
+    if (orderRes.eventName && !this.successEventName) {
+      this.successEventName = orderRes.eventName;
+    }
+    const options = {
+      key: orderRes.keyId,
+      amount: orderRes.amountInPaise,
+      currency: orderRes.currency || "INR",
+      name: "CloudMeet",
+      description: orderRes.eventName || this.successEventName,
+      order_id: orderRes.orderId,
+      prefill: {
+        name: orderRes.name || "",
+        email: orderRes.email || fallbackEmail || "",
+        contact: orderRes.phone || ""
+      }
+    };
+    this.pendingOrderContext = {
+      leadId,
+      groupKey,
+      checkoutToken,
+      options
+    };
+    this.launchCheckoutOverlay(options);
+    return true;
   }
 
   disconnectedCallback() {
@@ -1279,31 +1373,14 @@ export default class RegistrationWizard extends LightningElement {
             checkoutToken: paymentResponse.checkoutToken
           });
           if (
-            orderRes &&
-            orderRes.status === "OPEN_MODAL" &&
-            orderRes.orderId &&
-            orderRes.keyId
+            this.openModalFromOrderResponse(
+              paymentResponse.leadId,
+              resolvedGroupKey,
+              paymentResponse.checkoutToken,
+              orderRes,
+              data.email
+            )
           ) {
-            const options = {
-              key: orderRes.keyId,
-              amount: orderRes.amountInPaise,
-              currency: orderRes.currency || "INR",
-              name: "CloudMeet",
-              description: orderRes.eventName || this.successEventName,
-              order_id: orderRes.orderId,
-              prefill: {
-                name: orderRes.name || "",
-                email: orderRes.email || data.email,
-                contact: orderRes.phone || ""
-              }
-            };
-            this.pendingOrderContext = {
-              leadId: paymentResponse.leadId,
-              groupKey: resolvedGroupKey,
-              checkoutToken: paymentResponse.checkoutToken,
-              options
-            };
-            this.launchCheckoutOverlay(options);
             return;
           }
         } catch (orderErr) {
