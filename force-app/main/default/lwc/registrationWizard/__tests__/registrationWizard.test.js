@@ -5,6 +5,8 @@ import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPorta
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
 import getPendingPaymentByGroup from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup";
+import createCheckoutOrder from "@salesforce/apex/PublicRegistrationService.createCheckoutOrder";
+import confirmOrderPayment from "@salesforce/apex/PublicRegistrationService.confirmOrderPayment";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 
@@ -28,6 +30,18 @@ jest.mock(
 
 jest.mock(
   "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup",
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/PublicRegistrationService.createCheckoutOrder",
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/PublicRegistrationService.confirmOrderPayment",
   () => ({ default: jest.fn() }),
   { virtual: true }
 );
@@ -524,5 +538,162 @@ describe("c-registration-wizard", () => {
     expect(errMsg.textContent).toContain(
       "Payment checkout could not be initialized right now."
     );
+  });
+
+  it("opens in-page Razorpay Checkout overlay and confirms booking without redirect", async () => {
+    const paidEvents = [
+      {
+        ...MOCK_EVENTS[1],
+        Remaining_Seats__c: 8,
+        Ticket_Price__c: 499
+      }
+    ];
+    getRegisteredEventIds.mockResolvedValue([]);
+    registerCandidate.mockResolvedValue(
+      JSON.stringify({
+        status: "CHECKOUT_READY",
+        leadId: "00Qd20000000077AAA",
+        groupKey: "CM-MOD-01",
+        checkoutToken: "tok_mod_01"
+      })
+    );
+    createCheckoutOrder.mockResolvedValue({
+      status: "OPEN_MODAL",
+      keyId: "rzp_test_demo",
+      orderId: "order_mod_01",
+      amountInPaise: 49900,
+      currency: "INR",
+      eventName: "CloudMeet Product Gala",
+      name: "Asha Patel",
+      email: "asha.modal@example.com",
+      phone: "9876543210"
+    });
+    confirmOrderPayment.mockResolvedValue({
+      status: "CONFIRMED",
+      eventName: "CloudMeet Product Gala",
+      eventDate: "March 01, 2027 07:30 PM IST",
+      bookingReference: "BOOK-MOD-1",
+      attendees: [{ name: "Asha Patel", bookingReference: "BOOK-MOD-1" }]
+    });
+
+    const element = createElement("c-registration-wizard", {
+      is: RegistrationWizard
+    });
+    document.body.appendChild(element);
+
+    getOpenEvents.emit(paidEvents);
+    getPortalConfig.emit({ maxGroupSize: 5, maxPerEmail: 5 });
+    await flushMicrotasks();
+
+    element.shadowRoot.querySelector("button.event-card").click();
+    await flushMicrotasks();
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-input[data-field="firstName"]'
+      ),
+      "Asha"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-input[data-field="lastName"]'
+      ),
+      "Patel"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector('lightning-input[data-field="email"]'),
+      "asha.modal@example.com"
+    );
+    const phoneInput = element.shadowRoot.querySelector(
+      'lightning-input[data-field="phone"]'
+    );
+    phoneInput.setCustomValidity = jest.fn();
+    phoneInput.reportValidity = jest.fn();
+    phoneInput.checkValidity = () => true;
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="jobTitle"]'
+      ),
+      "Software Developer"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="qualification"]'
+      ),
+      "Bachelor's"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="yearsOfExperience"]'
+      ),
+      "7"
+    );
+    const companyInput = element.shadowRoot.querySelector(
+      'lightning-input[data-field="company"]'
+    );
+    companyInput.setCustomValidity = jest.fn();
+    companyInput.reportValidity = jest.fn();
+    companyInput.checkValidity = () => true;
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    expect(createCheckoutOrder).toHaveBeenCalledWith({
+      leadId: "00Qd20000000077AAA",
+      groupKey: "CM-MOD-01",
+      checkoutToken: "tok_mod_01"
+    });
+    expect(getPendingPaymentByGroup).not.toHaveBeenCalled();
+
+    const overlayFrame = element.shadowRoot.querySelector(
+      "iframe.razorpay-checkout-frame"
+    );
+    expect(overlayFrame).not.toBeNull();
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: window.location.origin,
+        data: {
+          source: "razorpay-checkout",
+          type: "PAYMENT_SUCCESS",
+          payload: {
+            razorpay_payment_id: "pay_mod_01",
+            razorpay_order_id: "order_mod_01"
+          }
+        }
+      })
+    );
+    await flushMicrotasks();
+
+    expect(confirmOrderPayment).toHaveBeenCalledWith({
+      leadId: "00Qd20000000077AAA",
+      groupKey: "CM-MOD-01",
+      checkoutToken: "tok_mod_01",
+      orderId: "order_mod_01",
+      paymentId: "pay_mod_01"
+    });
+    expect(
+      element.shadowRoot.querySelector("iframe.razorpay-checkout-frame")
+    ).toBeNull();
+    expect(
+      element.shadowRoot.querySelector(".success-screen h2").textContent
+    ).toBe("Registration Confirmed!");
+    expect(
+      element.shadowRoot.querySelector(".success-details code").textContent
+    ).toBe("BOOK-MOD-1");
   });
 });

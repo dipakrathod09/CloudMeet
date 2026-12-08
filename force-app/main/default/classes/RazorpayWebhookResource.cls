@@ -10,6 +10,8 @@
 @RestResource(urlMapping='/razorpay/webhook')
 global without sharing class RazorpayWebhookResource {
   private static final String EVENT_PAID = 'payment_link.paid';
+  private static final String EVENT_ORDER_PAID = 'order.paid';
+  private static final String EVENT_PAYMENT_CAPTURED = 'payment.captured';
   private static final String EVENT_EXPIRED = 'payment_link.expired';
   private static final String EVENT_FAILED = 'payment.failed';
 
@@ -75,7 +77,11 @@ global without sharing class RazorpayWebhookResource {
       }
 
       // Route to appropriate handler
-      if (eventType == EVENT_PAID) {
+      if (
+        eventType == EVENT_PAID ||
+        eventType == EVENT_ORDER_PAID ||
+        eventType == EVENT_PAYMENT_CAPTURED
+      ) {
         return handlePaymentSuccess(payload);
       } else if (eventType == EVENT_EXPIRED) {
         return handlePaymentExpired(payload);
@@ -101,77 +107,104 @@ global without sharing class RazorpayWebhookResource {
   }
 
   /**
-   * Handles payment_link.paid event.
-   * Converts Lead to Account/Contact/Opportunity and confirms booking.
+   * Handles payment_link.paid, order.paid, and payment.captured events.
+   * Delegates seat locking, auto-refund, and conversion to PublicRegistrationService.settleConfirmedPayment.
    */
   private static WebhookResponse handlePaymentSuccess(
     Map<String, Object> payload
   ) {
     WebhookResponse response = new WebhookResponse();
-    Savepoint sp = Database.setSavepoint();
 
     try {
-      // Extract payment link data (supports both Razorpay .entity wrapper and flat map)
       Map<String, Object> paymentLink = extractEntity(payload, 'payment_link');
       Map<String, Object> paymentData = extractEntity(payload, 'payment');
+      Map<String, Object> orderData = extractEntity(payload, 'order');
 
-      if (paymentLink == null) {
-        response.message = 'Missing payment_link in payload';
-        return response;
-      }
-
-      String paymentLinkId = (String) paymentLink.get('id');
+      String paymentLinkId = paymentLink != null
+        ? (String) paymentLink.get('id')
+        : null;
       String paymentId = paymentData != null
         ? (String) paymentData.get('id')
         : null;
+      String orderId = orderData != null
+        ? (String) orderData.get('id')
+        : (paymentData != null ? (String) paymentData.get('order_id') : null);
 
-      // Look up Payment__c record
-      List<Payment__c> payments = [
-        SELECT
-          Id,
-          Status__c,
-          Lead__c,
-          Event_Product__c,
-          Amount__c,
-          Currency_Code__c,
-          Lead__r.Id,
-          Lead__r.FirstName,
-          Lead__r.LastName,
-          Lead__r.Email,
-          Lead__r.Phone,
-          Lead__r.Company,
-          Lead__r.Title,
-          Lead__r.Status,
-          Lead__r.Is_VIP_Request__c,
-          Lead__r.Qualification__c,
-          Lead__r.Years_of_Experience__c,
-          Lead__r.Group_Key__c,
-          Lead__r.Group_Seat_Count__c,
-          Lead__r.Primary_Group_Lead__c,
-          Lead__r.Potential_Duplicate__c,
-          Lead__r.Duplicate_Warning__c,
-          Event_Product__r.Id,
-          Event_Product__r.Name,
-          Event_Product__r.Remaining_Seats__c,
-          Event_Product__r.Start_DateTime__c,
-          Event_Product__r.Allow_Special_Requests__c,
-          Event_Product__r.Ticket_Price__c,
-          Event_Product__r.CreatedById
-        FROM Payment__c
-        WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
-        WITH SYSTEM_MODE
-        LIMIT 1
-      ];
+      if (String.isBlank(paymentLinkId) && String.isBlank(orderId)) {
+        response.message = 'Missing payment_link or order identifier in payload';
+        return response;
+      }
+
+      List<Payment__c> payments = String.isNotBlank(paymentLinkId)
+        ? [
+            SELECT
+              Id,
+              Status__c,
+              Lead__c,
+              Event_Product__c,
+              Amount__c,
+              Currency_Code__c,
+              Razorpay_Order_Id__c,
+              Lead__r.Id,
+              Lead__r.FirstName,
+              Lead__r.LastName,
+              Lead__r.Email,
+              Lead__r.Phone,
+              Lead__r.Company,
+              Lead__r.Title,
+              Lead__r.Status,
+              Lead__r.Is_VIP_Request__c,
+              Lead__r.Qualification__c,
+              Lead__r.Years_of_Experience__c,
+              Lead__r.Group_Key__c,
+              Lead__r.Group_Seat_Count__c,
+              Lead__r.Primary_Group_Lead__c,
+              Lead__r.Potential_Duplicate__c,
+              Lead__r.Duplicate_Warning__c
+            FROM Payment__c
+            WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
+            WITH SYSTEM_MODE
+            LIMIT 1
+          ]
+        : [
+            SELECT
+              Id,
+              Status__c,
+              Lead__c,
+              Event_Product__c,
+              Amount__c,
+              Currency_Code__c,
+              Razorpay_Order_Id__c,
+              Lead__r.Id,
+              Lead__r.FirstName,
+              Lead__r.LastName,
+              Lead__r.Email,
+              Lead__r.Phone,
+              Lead__r.Company,
+              Lead__r.Title,
+              Lead__r.Status,
+              Lead__r.Is_VIP_Request__c,
+              Lead__r.Qualification__c,
+              Lead__r.Years_of_Experience__c,
+              Lead__r.Group_Key__c,
+              Lead__r.Group_Seat_Count__c,
+              Lead__r.Primary_Group_Lead__c,
+              Lead__r.Potential_Duplicate__c,
+              Lead__r.Duplicate_Warning__c
+            FROM Payment__c
+            WHERE Razorpay_Order_Id__c = :orderId
+            WITH SYSTEM_MODE
+            LIMIT 1
+          ];
 
       if (payments.isEmpty()) {
         response.message =
-          'Payment record not found for link: ' + paymentLinkId;
+          'Payment record not found for ' +
+          (String.isNotBlank(paymentLinkId) ? paymentLinkId : orderId);
         return response;
       }
 
       Payment__c payment = payments[0];
-
-      // Idempotency check - if already paid, return success
       if (payment.Status__c == 'Paid') {
         response.success = true;
         response.message = 'Payment already processed';
@@ -179,152 +212,17 @@ global without sharing class RazorpayWebhookResource {
         return response;
       }
 
-      // Lock Product2 record to check seat availability
-      List<Product2> products = [
-        SELECT
-          Id,
-          Name,
-          Remaining_Seats__c,
-          Allow_Special_Requests__c,
-          Ticket_Price__c,
-          Start_DateTime__c,
-          CreatedById
-        FROM Product2
-        WHERE Id = :payment.Event_Product__c
-        WITH SYSTEM_MODE
-        FOR UPDATE
-      ];
-
-      if (products.isEmpty()) {
-        Database.rollback(sp);
-        response.message = 'Event not found';
-        return response;
-      }
-
-      Product2 eventProduct = products[0];
-      Lead leadRecord = payment.Lead__r;
-
-      List<Lead> groupLeads = String.isNotBlank(leadRecord.Group_Key__c)
-        ? [
-            SELECT
-              Id,
-              FirstName,
-              LastName,
-              Email,
-              Phone,
-              Company,
-              Title,
-              Status,
-              Is_VIP_Request__c,
-              Qualification__c,
-              Years_of_Experience__c,
-              Group_Key__c,
-              Group_Seat_Count__c,
-              Primary_Group_Lead__c,
-              Potential_Duplicate__c,
-              Duplicate_Warning__c
-            FROM Lead
-            WHERE
-              Group_Key__c = :leadRecord.Group_Key__c
-              AND IsConverted = FALSE
-            WITH SYSTEM_MODE
-            ORDER BY Primary_Group_Lead__c NULLS FIRST, CreatedDate ASC
-          ]
-        : new List<Lead>{ leadRecord };
-      if (groupLeads.isEmpty()) {
-        groupLeads.add(leadRecord);
-      }
-
-      Integer expectedSeatCount = (leadRecord.Group_Seat_Count__c != null &&
-        leadRecord.Group_Seat_Count__c > groupLeads.size())
-        ? leadRecord.Group_Seat_Count__c.intValue()
-        : groupLeads.size();
-
-      // **SOLD-OUT / PARTIAL GROUP CAPACITY RACE CONDITION CHECK**
-      // Must hold enough regular seats for the entire group or refund cleanly.
-      if (
-        !leadRecord.Is_VIP_Request__c &&
-        eventProduct.Remaining_Seats__c < expectedSeatCount
-      ) {
-        // Mark payment for full refund
-        payment.Status__c = 'Refund Required';
-        payment.Failure_Reason__c = 'Event sold out - automatic refund initiated';
-        payment.Razorpay_Payment_Id__c = paymentId;
-        update as system payment;
-
-        // Update all group Leads to waitlist
-        for (Lead gl : groupLeads) {
-          gl.Status = 'Closed - Not Converted';
-          gl.LeadSource = 'Event Waitlist';
-        }
-        update as system groupLeads;
-
-        // Enqueue full refund
-        if (String.isNotBlank(paymentId)) {
-          System.enqueueJob(
-            new RazorpayService.RefundPaymentQueueable(
-              paymentId,
-              payment.Amount__c,
-              payment.Id,
-              true
-            )
-          );
-        }
-
-        // Send apology email
-        sendRefundNotificationEmail(leadRecord, eventProduct);
-
-        response.success = true;
-        response.message = 'Event sold out - refund initiated';
-        response.status = 'Refund Initiated';
-        return response;
-      }
-
-      // **NORMAL SUCCESS PATH - Bulk Convert Group Leads to Accounts/Contacts/Opportunities**
-
-      // Determine owner for new records
-      Id ownerId = resolveInternalOwnerId(eventProduct.CreatedById);
-      if (ownerId == null) {
-        Database.rollback(sp);
-        response.message = 'No active internal user available for record ownership';
-        return response;
-      }
-
-      String stageName = leadRecord.Is_VIP_Request__c
-        ? 'Approved'
-        : 'Confirmed';
-      Decimal unitPrice = groupLeads.size() > 0 &&
-        payment.Amount__c != null
-        ? (payment.Amount__c / groupLeads.size())
-            .setScale(2, RoundingMode.HALF_UP)
-        : payment.Amount__c;
-
-      List<Opportunity> createdOpps = PublicRegistrationService.convertGroupLeadsAndCreateBookings(
-        groupLeads,
-        eventProduct,
-        ownerId,
-        stageName,
-        leadRecord.Group_Key__c,
-        payment.Id,
-        unitPrice,
-        paymentId,
-        false,
-        true
+      String outcome = PublicRegistrationService.settleConfirmedPayment(
+        payment,
+        paymentId
       );
-
-      // Update Payment__c record
-      payment.Status__c = 'Paid';
-      payment.Opportunity__c = createdOpps.isEmpty() ? null : createdOpps[0].Id;
-      payment.Razorpay_Payment_Id__c = paymentId;
-      payment.Paid_At__c = System.now();
-      update as system payment;
-
       response.success = true;
-      response.message = 'Payment processed successfully';
-      response.status = 'Confirmed';
+      response.status = outcome;
+      response.message = outcome == 'Refund Initiated'
+        ? 'Event sold out - refund initiated'
+        : 'Payment processed successfully';
       return response;
     } catch (Exception ex) {
-      Database.rollback(sp);
       System.debug(
         LoggingLevel.ERROR,
         'Payment success handler error: ' + ex.getMessage()
@@ -413,6 +311,9 @@ global without sharing class RazorpayWebhookResource {
       String paymentLinkId = paymentLink != null
         ? (String) paymentLink.get('id')
         : null;
+      String orderId = paymentData != null
+        ? (String) paymentData.get('order_id')
+        : null;
       String errorReason = paymentData != null
         ? (String) paymentData.get('error_reason')
         : null;
@@ -441,6 +342,16 @@ global without sharing class RazorpayWebhookResource {
           SELECT Id, Status__c, Lead__c, Lead__r.Group_Key__c
           FROM Payment__c
           WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
+          WITH SYSTEM_MODE
+          ORDER BY CreatedDate DESC
+          LIMIT 1
+        ];
+      }
+      if (payments.isEmpty() && String.isNotBlank(orderId)) {
+        payments = [
+          SELECT Id, Status__c, Lead__c, Lead__r.Group_Key__c
+          FROM Payment__c
+          WHERE Razorpay_Order_Id__c = :orderId
           WITH SYSTEM_MODE
           ORDER BY CreatedDate DESC
           LIMIT 1
@@ -534,106 +445,5 @@ global without sharing class RazorpayWebhookResource {
       return (Map<String, Object>) wrapper.get('entity');
     }
     return wrapper;
-  }
-
-  /**
-   * Resolves an active internal user for record ownership.
-   */
-  private static Id resolveInternalOwnerId(Id preferredOwnerId) {
-    if (preferredOwnerId != null) {
-      List<User> preferred = [
-        SELECT Id
-        FROM User
-        WHERE
-          Id = :preferredOwnerId
-          AND IsActive = TRUE
-          AND UserType = 'Standard'
-        WITH SYSTEM_MODE
-        LIMIT 1
-      ];
-      if (!preferred.isEmpty()) {
-        return preferred[0].Id;
-      }
-    }
-
-    List<User> organizers = [
-      SELECT Id
-      FROM User
-      WHERE
-        IsActive = TRUE
-        AND UserType = 'Standard'
-        AND Profile.Name = 'Event_Organizer'
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
-    if (!organizers.isEmpty()) {
-      return organizers[0].Id;
-    }
-
-    List<User> admins = [
-      SELECT Id
-      FROM User
-      WHERE
-        IsActive = TRUE
-        AND UserType = 'Standard'
-        AND Profile.Name = 'System Administrator'
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
-    return admins.isEmpty() ? null : admins[0].Id;
-  }
-
-  /**
-   * Sends refund notification email to attendee.
-   */
-  private static void sendRefundNotificationEmail(
-    Lead leadRecord,
-    Product2 eventProduct
-  ) {
-    try {
-      List<OrgWideEmailAddress> owes = [
-        SELECT Id
-        FROM OrgWideEmailAddress
-        WHERE Address = 'workevoqdipak@gmail.com'
-        WITH SYSTEM_MODE
-        LIMIT 1
-      ];
-
-      String greeting = String.isBlank(leadRecord.FirstName)
-        ? 'there'
-        : leadRecord.FirstName;
-
-      String body =
-        'Hi ' +
-        greeting +
-        ',\n\n' +
-        'We sincerely apologize, but ' +
-        eventProduct.Name +
-        ' has reached full capacity.\n\n' +
-        'Your payment has been automatically refunded to your original payment method within 5-7 business days.\n\n' +
-        'You have been added to our waitlist and will be notified if seats become available.\n\n' +
-        'We appreciate your interest and hope to see you at future events!\n\n' +
-        'Best regards,\n' +
-        'The Events Team';
-
-      Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
-      mail.setToAddresses(new List<String>{ leadRecord.Email });
-      mail.setSubject('Event Sold Out - Refund Initiated');
-      mail.setPlainTextBody(body);
-
-      if (!owes.isEmpty()) {
-        mail.setOrgWideEmailAddressId(owes[0].Id);
-      }
-
-      Messaging.sendEmail(
-        new List<Messaging.SingleEmailMessage>{ mail },
-        false
-      );
-    } catch (Exception ex) {
-      System.debug(
-        LoggingLevel.ERROR,
-        'Refund notification email failed: ' + ex.getMessage()
-      );
-    }
   }
 }

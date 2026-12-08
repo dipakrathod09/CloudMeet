@@ -5,6 +5,8 @@ import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPorta
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
 import getPendingPaymentByGroup from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup";
+import createCheckoutOrder from "@salesforce/apex/PublicRegistrationService.createCheckoutOrder";
+import confirmOrderPayment from "@salesforce/apex/PublicRegistrationService.confirmOrderPayment";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 import { refreshApex } from "@salesforce/apex";
@@ -105,6 +107,10 @@ export default class RegistrationWizard extends LightningElement {
   showCaptchaModal = false;
   captchaToken = "";
   recaptchaIframeUrl = "/eventsvforcesite/apex/RecaptchaWidget";
+  razorpayIframeUrl = "/eventsvforcesite/apex/RazorpayCheckout";
+  showCheckoutOverlay = false;
+  checkoutFrameReady = false;
+  pendingOrderContext = null;
   registeredEventIds = [];
   pollingPaymentStatus = false;
   isPreparingCheckout = false;
@@ -235,7 +241,14 @@ export default class RegistrationWizard extends LightningElement {
   handleCaptchaMessage(event) {
     if (event.origin !== window.location.origin) return;
     const payload = event.data;
-    if (!payload || payload.source !== "recaptcha-widget") return;
+    if (!payload) return;
+
+    if (payload.source === "razorpay-checkout") {
+      this.handleCheckoutModalMessage(payload);
+      return;
+    }
+
+    if (payload.source !== "recaptcha-widget") return;
 
     if (payload.type === "CAPTCHA_SUCCESS") {
       this.captchaToken = payload.token || "";
@@ -248,6 +261,126 @@ export default class RegistrationWizard extends LightningElement {
       payload.type === "CAPTCHA_ERROR"
     ) {
       this.captchaToken = "";
+    }
+  }
+
+  launchCheckoutOverlay(options) {
+    this.isPreparingCheckout = false;
+    this.checkoutFrameReady = false;
+    this.showCheckoutOverlay = true;
+    const iframe = this.template.querySelector(
+      "iframe.razorpay-checkout-frame"
+    );
+    if (iframe && iframe.contentWindow) {
+      iframe.contentWindow.postMessage(
+        { source: "cloudmeet-wizard", type: "OPEN_CHECKOUT", options },
+        window.location.origin
+      );
+    }
+  }
+
+  handleCheckoutModalMessage(msg) {
+    if (msg.type === "CHECKOUT_READY") {
+      this.checkoutFrameReady = true;
+      const options = this.pendingOrderContext?.options;
+      const iframe = this.template.querySelector(
+        "iframe.razorpay-checkout-frame"
+      );
+      if (options && iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage(
+          { source: "cloudmeet-wizard", type: "OPEN_CHECKOUT", options },
+          window.location.origin
+        );
+      }
+    } else if (msg.type === "PAYMENT_SUCCESS") {
+      this.showCheckoutOverlay = false;
+      this.checkoutFrameReady = false;
+      this.completeModalOrderPayment(msg.payload);
+    } else if (msg.type === "PAYMENT_DISMISSED") {
+      this.showCheckoutOverlay = false;
+      this.checkoutFrameReady = false;
+      this.isPreparingCheckout = false;
+      this.isSubmitting = false;
+      if (!this.message) {
+        this.message =
+          "Payment was closed before completion. Click Proceed to reopen Razorpay checkout.";
+        this.messageType = "warning";
+      }
+    } else if (msg.type === "PAYMENT_FAILED") {
+      this.message =
+        msg.payload?.description ||
+        "Payment failed inside Razorpay. You can retry with another method.";
+      this.messageType = "error";
+    } else if (msg.type === "CHECKOUT_ERROR") {
+      this.showCheckoutOverlay = false;
+      this.checkoutFrameReady = false;
+      this.isPreparingCheckout = false;
+      this.isSubmitting = false;
+      this.message =
+        msg.payload?.message || "Unable to open Razorpay checkout modal.";
+      this.messageType = "error";
+    }
+  }
+
+  async completeModalOrderPayment(paymentPayload) {
+    const ctx = this.pendingOrderContext;
+    if (!ctx || !paymentPayload?.razorpay_payment_id) {
+      this.isSubmitting = false;
+      return;
+    }
+
+    this.mode = "register";
+    this.isVerifyingPayment = true;
+    this.paymentCallbackStatus = "paid";
+    this.message = "";
+
+    try {
+      const response = await confirmOrderPayment({
+        leadId: ctx.leadId,
+        groupKey: ctx.groupKey,
+        checkoutToken: ctx.checkoutToken,
+        orderId: paymentPayload.razorpay_order_id || ctx.options?.order_id,
+        paymentId: paymentPayload.razorpay_payment_id
+      });
+
+      this.pendingOrderContext = null;
+      this.isVerifyingPayment = false;
+
+      if (response?.status === "REFUNDED") {
+        this.resultStatus = "WAITLIST_ADDED";
+        this.message =
+          response.message || "Event sold out - Refund has been initiated";
+        this.messageType = "warning";
+        this.isComplete = true;
+      } else {
+        this.resultStatus = "Confirmed";
+        this.successEventName =
+          response?.eventName || this.successEventName || "";
+        this.successEventDate =
+          response?.eventDate || this.successEventDate || "";
+        this.successEventStartIso =
+          response?.eventStartIso || this.successEventStartIso || "";
+        this.successBookingRef = response?.bookingReference || "";
+        this.successGroupAttendees = Array.isArray(response?.attendees)
+          ? response.attendees
+          : [];
+        this.isComplete = true;
+      }
+      if (this.wiredEventsResult) {
+        try {
+          await refreshApex(this.wiredEventsResult);
+        } catch {
+          // non-fatal
+        }
+      }
+    } catch (error) {
+      this.isVerifyingPayment = false;
+      this.message =
+        error?.body?.message ||
+        "Payment verification failed. Please check Track Registration or contact support.";
+      this.messageType = "error";
+    } finally {
+      this.isSubmitting = false;
     }
   }
 
@@ -812,6 +945,7 @@ export default class RegistrationWizard extends LightningElement {
 
     this.message = "";
     this.showNoEventWarning = false;
+    this.pendingOrderContext = null;
     event.target.setCustomValidity("");
     event.target.reportValidity();
   }
@@ -962,6 +1096,7 @@ export default class RegistrationWizard extends LightningElement {
     this.checkoutUrl = "";
     this.showNoEventWarning = false;
     if (this.step > 1) this.step -= 1;
+    this.pendingOrderContext = null;
   }
 
   // ── Event selection ───────────────────────────────────────────────────────
@@ -980,10 +1115,12 @@ export default class RegistrationWizard extends LightningElement {
       this.seatCount = 1;
       this.additionalAttendees = [];
       this.repeatBookingWarning = "";
+      this.pendingOrderContext = null;
     }
     this.form = { ...this.form, eventId };
     this.message = "";
     this.showNoEventWarning = false;
+    this.pendingOrderContext = null;
   }
 
   // ── Submit ────────────────────────────────────────────────────────────────
@@ -995,6 +1132,13 @@ export default class RegistrationWizard extends LightningElement {
     }
 
     if (!this.validateCurrentStep()) return;
+
+    if (this.pendingOrderContext?.options) {
+      this.message = "";
+      this.isSubmitting = true;
+      this.launchCheckoutOverlay(this.pendingOrderContext.options);
+      return;
+    }
 
     if (this.showRecaptcha && !this.captchaToken) {
       this.showCaptchaModal = true;
@@ -1028,6 +1172,7 @@ export default class RegistrationWizard extends LightningElement {
       data.email = data.email.toLowerCase();
       data.groupKey = this.activeGroupKey;
       data.seatCount = String(this.effectiveSeatCount);
+      data.directCheckout = true;
       if (this.additionalAttendees.length > 0) {
         data.additionalAttendees = this.additionalAttendees.map((g) => ({
           firstName: (g.firstName || "").trim(),
@@ -1086,6 +1231,64 @@ export default class RegistrationWizard extends LightningElement {
           data.email,
           data.eventId,
           this.activeGroupKey
+        );
+        return;
+      }
+
+      if (
+        paymentResponse &&
+        paymentResponse.status === "CHECKOUT_READY" &&
+        paymentResponse.leadId &&
+        paymentResponse.checkoutToken
+      ) {
+        this.captchaToken = "";
+        this.isPreparingCheckout = true;
+        const resolvedGroupKey =
+          paymentResponse.groupKey || this.activeGroupKey;
+        try {
+          const orderRes = await createCheckoutOrder({
+            leadId: paymentResponse.leadId,
+            groupKey: resolvedGroupKey,
+            checkoutToken: paymentResponse.checkoutToken
+          });
+          if (
+            orderRes &&
+            orderRes.status === "OPEN_MODAL" &&
+            orderRes.orderId &&
+            orderRes.keyId
+          ) {
+            const options = {
+              key: orderRes.keyId,
+              amount: orderRes.amountInPaise,
+              currency: orderRes.currency || "INR",
+              name: "CloudMeet",
+              description: orderRes.eventName || this.successEventName,
+              order_id: orderRes.orderId,
+              prefill: {
+                name: orderRes.name || "",
+                email: orderRes.email || data.email,
+                contact: orderRes.phone || ""
+              }
+            };
+            this.pendingOrderContext = {
+              leadId: paymentResponse.leadId,
+              groupKey: resolvedGroupKey,
+              checkoutToken: paymentResponse.checkoutToken,
+              options
+            };
+            this.launchCheckoutOverlay(options);
+            return;
+          }
+        } catch (orderErr) {
+          console.error(
+            "Direct Razorpay order creation failed, falling back to link poll:",
+            orderErr
+          );
+        }
+        await this.pollForPaymentLink(
+          data.email,
+          data.eventId,
+          resolvedGroupKey
         );
         return;
       }
@@ -1150,7 +1353,11 @@ export default class RegistrationWizard extends LightningElement {
       } catch {
         // refresh failure doesn't invalidate result
       } finally {
-        if (!this.pollingPaymentStatus && !this.isPreparingCheckout) {
+        if (
+          !this.pollingPaymentStatus &&
+          !this.isPreparingCheckout &&
+          !this.showCheckoutOverlay
+        ) {
           this.isSubmitting = false;
         }
       }
@@ -1284,6 +1491,9 @@ export default class RegistrationWizard extends LightningElement {
 
   async resetForm() {
     this.clearPaymentTimers();
+    this.showCheckoutOverlay = false;
+    this.checkoutFrameReady = false;
+    this.pendingOrderContext = null;
     this.mode = "register";
     this.form = { ...this.form, eventId: "" };
     this.seatCount = 1;

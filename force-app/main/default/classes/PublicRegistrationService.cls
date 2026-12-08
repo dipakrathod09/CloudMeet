@@ -520,51 +520,7 @@ public without sharing class PublicRegistrationService {
     Payment__c payment = payments[0];
 
     if (payment.Status__c == 'Paid' && payment.Opportunity__c != null) {
-      result.put('status', 'CONFIRMED');
-      result.put('message', 'Payment successful - Registration confirmed');
-      result.put(
-        'bookingReference',
-        payment.Opportunity__r?.Booking_Reference__c
-      );
-      result.put('eventName', payment.Opportunity__r?.Event_Product__r?.Name);
-      if (payment.Opportunity__r?.Event_Product__r?.Start_DateTime__c != null) {
-        result.put(
-          'eventDate',
-          payment.Opportunity__r.Event_Product__r.Start_DateTime__c.format(
-            'MMMM dd, yyyy hh:mm a',
-            'Asia/Kolkata'
-          ) + ' IST'
-        );
-        result.put(
-          'eventStartIso',
-          payment.Opportunity__r.Event_Product__r.Start_DateTime__c
-        );
-      }
-
-      List<Map<String, String>> groupAttendees = new List<Map<String, String>>();
-      for (Opportunity groupOpp : [
-        SELECT Booking_Reference__c, Attendee__r.FirstName, Attendee__r.LastName
-        FROM Opportunity
-        WHERE Group_Payment__c = :payment.Id OR Id = :payment.Opportunity__c
-        WITH SYSTEM_MODE
-        ORDER BY CreatedDate ASC
-      ]) {
-        String fullName =
-          (String.isNotBlank(groupOpp.Attendee__r?.FirstName)
-            ? groupOpp.Attendee__r.FirstName + ' '
-            : '') +
-          (String.isNotBlank(groupOpp.Attendee__r?.LastName)
-            ? groupOpp.Attendee__r.LastName
-            : 'Attendee');
-        groupAttendees.add(
-          new Map<String, String>{
-            'name' => fullName.trim(),
-            'bookingReference' => groupOpp.Booking_Reference__c
-          }
-        );
-      }
-      result.put('attendees', groupAttendees);
-      result.put('seatCount', groupAttendees.size());
+      return buildConfirmedResultMap(payment);
     } else if (
       payment.Status__c == 'Refunded' ||
       payment.Status__c == 'Refund Required'
@@ -584,6 +540,508 @@ public without sharing class PublicRegistrationService {
     }
 
     return result;
+  }
+
+  private static Map<String, Object> buildConfirmedResultMap(
+    Payment__c payment
+  ) {
+    Map<String, Object> result = new Map<String, Object>();
+    result.put('status', 'CONFIRMED');
+    result.put('message', 'Payment successful - Registration confirmed');
+    result.put(
+      'bookingReference',
+      payment.Opportunity__r?.Booking_Reference__c
+    );
+    result.put('eventName', payment.Opportunity__r?.Event_Product__r?.Name);
+    if (payment.Opportunity__r?.Event_Product__r?.Start_DateTime__c != null) {
+      result.put(
+        'eventDate',
+        payment.Opportunity__r.Event_Product__r.Start_DateTime__c.format(
+          'MMMM dd, yyyy hh:mm a',
+          'Asia/Kolkata'
+        ) + ' IST'
+      );
+      result.put(
+        'eventStartIso',
+        payment.Opportunity__r.Event_Product__r.Start_DateTime__c
+      );
+    }
+
+    List<Map<String, String>> groupAttendees = new List<Map<String, String>>();
+    for (Opportunity groupOpp : [
+      SELECT Booking_Reference__c, Attendee__r.FirstName, Attendee__r.LastName
+      FROM Opportunity
+      WHERE Group_Payment__c = :payment.Id OR Id = :payment.Opportunity__c
+      WITH SYSTEM_MODE
+      ORDER BY CreatedDate ASC
+    ]) {
+      String fullName =
+        (String.isNotBlank(groupOpp.Attendee__r?.FirstName)
+          ? groupOpp.Attendee__r.FirstName + ' '
+          : '') +
+        (String.isNotBlank(groupOpp.Attendee__r?.LastName)
+          ? groupOpp.Attendee__r.LastName
+          : 'Attendee');
+      groupAttendees.add(
+        new Map<String, String>{
+          'name' => fullName.trim(),
+          'bookingReference' => groupOpp.Booking_Reference__c
+        }
+      );
+    }
+    result.put('attendees', groupAttendees);
+    result.put('seatCount', groupAttendees.size());
+    return result;
+  }
+
+  // ==========================================
+  // 2B. CHECKOUT ORDER CREATION & CONFIRMATION
+  // ==========================================
+
+  public static String signCheckoutToken(Id leadId, String groupKey) {
+    if (leadId == null || String.isBlank(groupKey)) {
+      return null;
+    }
+    String secret = getCheckoutTokenSecret();
+    Blob mac = Crypto.generateMac(
+      'hmacSHA256',
+      Blob.valueOf(String.valueOf(leadId) + '|' + groupKey.trim()),
+      Blob.valueOf(secret)
+    );
+    return EncodingUtil.convertToHex(mac);
+  }
+
+  public static Boolean verifyCheckoutToken(
+    Id leadId,
+    String groupKey,
+    String token
+  ) {
+    if (leadId == null || String.isBlank(groupKey) || String.isBlank(token)) {
+      return false;
+    }
+    String expected = signCheckoutToken(leadId, groupKey);
+    return String.isNotBlank(expected) &&
+      expected.equalsIgnoreCase(token.trim());
+  }
+
+  private static String getCheckoutTokenSecret() {
+    Razorpay_Settings__mdt cfg = RazorpayService.getRazorpaySettings();
+    if (cfg != null && String.isNotBlank(cfg.Web__c)) {
+      return cfg.Web__c;
+    }
+    if (Test.isRunningTest()) {
+      return 'cloudmeet-test-checkout-key';
+    }
+    throw new AuraHandledException('Checkout configuration missing.');
+  }
+
+  /**
+   * Creates a Razorpay Order synchronously for the in-page Checkout Modal (no redirect).
+   * Falls back cleanly to Payment_Link_Request__e if Key_Id__c is unset or callout fails.
+   */
+  @AuraEnabled
+  public static Map<String, Object> createCheckoutOrder(
+    String leadId,
+    String groupKey,
+    String checkoutToken
+  ) {
+    if (
+      String.isBlank(leadId) ||
+      String.isBlank(groupKey) ||
+      String.isBlank(checkoutToken)
+    ) {
+      throw new AuraHandledException('Invalid checkout parameters.');
+    }
+
+    Id parsedLeadId;
+    try {
+      parsedLeadId = Id.valueOf(leadId.trim());
+    } catch (Exception ex) {
+      throw new AuraHandledException('Invalid Lead identifier.');
+    }
+
+    String cleanGroupKey = groupKey.trim();
+    if (!verifyCheckoutToken(parsedLeadId, cleanGroupKey, checkoutToken)) {
+      throw new AuraHandledException('Invalid checkout authorization token.');
+    }
+
+    List<Lead> leads = [
+      SELECT
+        Id,
+        FirstName,
+        LastName,
+        Email,
+        Phone,
+        Status,
+        Event_Product__r.Name
+      FROM Lead
+      WHERE
+        Id = :parsedLeadId
+        AND Group_Key__c = :cleanGroupKey
+        AND Status = 'Pending Payment'
+        AND IsConverted = FALSE
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (leads.isEmpty()) {
+      return new Map<String, Object>{ 'status' => 'NOT_FOUND' };
+    }
+    Lead primaryLead = leads[0];
+
+    try {
+      Razorpay_Settings__mdt settings = RazorpayService.getRazorpaySettings();
+      if (String.isBlank(settings.Key_Id__c)) {
+        LeadHandler.publishPaymentLinkRequest(parsedLeadId, 60);
+        return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
+      }
+
+      Payment__c payment = RazorpayService.createAndPersistOrder(parsedLeadId);
+      String fullName = ((String.isNotBlank(primaryLead.FirstName)
+          ? primaryLead.FirstName + ' '
+          : '') +
+        (String.isNotBlank(primaryLead.LastName) ? primaryLead.LastName : ''))
+        .trim();
+
+      return new Map<String, Object>{
+        'status' => 'OPEN_MODAL',
+        'keyId' => settings.Key_Id__c.trim(),
+        'orderId' => payment.Razorpay_Order_Id__c,
+        'amountInPaise' => Integer.valueOf(payment.Amount__c * 100),
+        'currency' => String.isNotBlank(payment.Currency_Code__c)
+          ? payment.Currency_Code__c
+          : 'INR',
+        'eventName' => primaryLead.Event_Product__r?.Name,
+        'name' => fullName,
+        'email' => primaryLead.Email,
+        'phone' => primaryLead.Phone
+      };
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.WARN,
+        'Sync Razorpay Order creation failed, falling back to Payment Link PE: ' +
+        ex.getMessage()
+      );
+      LeadHandler.publishPaymentLinkRequest(parsedLeadId, 60);
+      return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
+    }
+  }
+
+  /**
+   * Verifies a completed Checkout Modal payment server-side via Razorpay API,
+   * then converts the group Leads and returns instant confirmation details.
+   */
+  @AuraEnabled
+  public static Map<String, Object> confirmOrderPayment(
+    String leadId,
+    String groupKey,
+    String checkoutToken,
+    String orderId,
+    String paymentId
+  ) {
+    if (
+      String.isBlank(leadId) ||
+      String.isBlank(groupKey) ||
+      String.isBlank(checkoutToken) ||
+      String.isBlank(orderId) ||
+      String.isBlank(paymentId)
+    ) {
+      throw new AuraHandledException(
+        'Payment verification parameters missing.'
+      );
+    }
+
+    Id parsedLeadId;
+    try {
+      parsedLeadId = Id.valueOf(leadId.trim());
+    } catch (Exception ex) {
+      throw new AuraHandledException('Invalid Lead identifier.');
+    }
+
+    String cleanGroupKey = groupKey.trim();
+    if (!verifyCheckoutToken(parsedLeadId, cleanGroupKey, checkoutToken)) {
+      throw new AuraHandledException('Invalid checkout authorization token.');
+    }
+
+    List<Payment__c> payments = [
+      SELECT
+        Id,
+        Status__c,
+        Lead__c,
+        Event_Product__c,
+        Amount__c,
+        Currency_Code__c,
+        Razorpay_Order_Id__c,
+        Opportunity__c,
+        Opportunity__r.Booking_Reference__c,
+        Opportunity__r.Event_Product__r.Name,
+        Opportunity__r.Event_Product__r.Start_DateTime__c,
+        Lead__r.Id,
+        Lead__r.FirstName,
+        Lead__r.LastName,
+        Lead__r.Email,
+        Lead__r.Phone,
+        Lead__r.Company,
+        Lead__r.Title,
+        Lead__r.Status,
+        Lead__r.Is_VIP_Request__c,
+        Lead__r.Qualification__c,
+        Lead__r.Years_of_Experience__c,
+        Lead__r.Group_Key__c,
+        Lead__r.Group_Seat_Count__c,
+        Lead__r.Primary_Group_Lead__c,
+        Lead__r.Potential_Duplicate__c,
+        Lead__r.Duplicate_Warning__c
+      FROM Payment__c
+      WHERE Razorpay_Order_Id__c = :orderId.trim() AND Lead__c = :parsedLeadId
+      WITH SYSTEM_MODE
+      ORDER BY CreatedDate DESC
+      LIMIT 1
+    ];
+
+    if (payments.isEmpty()) {
+      throw new AuraHandledException('Payment order record was not found.');
+    }
+
+    Payment__c payment = payments[0];
+    if (payment.Status__c == 'Paid' && payment.Opportunity__c != null) {
+      return buildConfirmedResultMap(payment);
+    }
+
+    // Server-side verification BEFORE any Savepoint/DML
+    RazorpayService.PaymentDetails verified = RazorpayService.fetchPayment(
+      paymentId.trim()
+    );
+    Integer expectedPaise = Integer.valueOf(payment.Amount__c * 100);
+    if (
+      verified == null ||
+      verified.order_id != orderId.trim() ||
+      (verified.status != 'captured' &&
+      verified.status != 'authorized') ||
+      verified.amount != expectedPaise
+    ) {
+      throw new AuraHandledException(
+        'Payment could not be verified with Razorpay.'
+      );
+    }
+
+    String outcome = settleConfirmedPayment(payment, verified.id);
+    if (outcome == 'Refund Initiated') {
+      return new Map<String, Object>{
+        'status' => 'REFUNDED',
+        'message' => 'Event sold out - Refund initiated'
+      };
+    }
+
+    List<Payment__c> refreshed = [
+      SELECT
+        Id,
+        Opportunity__c,
+        Opportunity__r.Booking_Reference__c,
+        Opportunity__r.Event_Product__r.Name,
+        Opportunity__r.Event_Product__r.Start_DateTime__c
+      FROM Payment__c
+      WHERE Id = :payment.Id
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    return refreshed.isEmpty()
+      ? new Map<String, Object>{ 'status' => 'CONFIRMED' }
+      : buildConfirmedResultMap(refreshed[0]);
+  }
+
+  /**
+   * Shared transactional payment settlement used by both synchronous modal verification
+   * and signed Razorpay webhooks (handles capacity lock, auto-refund, and bulk conversion).
+   */
+  public static String settleConfirmedPayment(
+    Payment__c payment,
+    String razorpayPaymentId
+  ) {
+    if (payment == null) {
+      throw new AuraHandledException('Payment record is required.');
+    }
+    if (payment.Status__c == 'Paid') {
+      return 'Already Processed';
+    }
+
+    Savepoint sp = Database.setSavepoint();
+    try {
+      List<Product2> products = [
+        SELECT
+          Id,
+          Name,
+          Remaining_Seats__c,
+          Allow_Special_Requests__c,
+          Ticket_Price__c,
+          Start_DateTime__c,
+          CreatedById
+        FROM Product2
+        WHERE Id = :payment.Event_Product__c
+        WITH SYSTEM_MODE
+        FOR UPDATE
+      ];
+      if (products.isEmpty()) {
+        Database.rollback(sp);
+        throw new AuraHandledException('Event not found.');
+      }
+
+      Product2 eventProduct = products[0];
+      Lead leadRecord = payment.Lead__r;
+
+      List<Lead> groupLeads = String.isNotBlank(leadRecord.Group_Key__c)
+        ? [
+            SELECT
+              Id,
+              FirstName,
+              LastName,
+              Email,
+              Phone,
+              Company,
+              Title,
+              Status,
+              Is_VIP_Request__c,
+              Qualification__c,
+              Years_of_Experience__c,
+              Group_Key__c,
+              Group_Seat_Count__c,
+              Primary_Group_Lead__c,
+              Potential_Duplicate__c,
+              Duplicate_Warning__c
+            FROM Lead
+            WHERE
+              Group_Key__c = :leadRecord.Group_Key__c
+              AND IsConverted = FALSE
+            WITH SYSTEM_MODE
+            ORDER BY Primary_Group_Lead__c NULLS FIRST, CreatedDate ASC
+          ]
+        : new List<Lead>{ leadRecord };
+      if (groupLeads.isEmpty()) {
+        groupLeads.add(leadRecord);
+      }
+
+      Integer expectedSeatCount = (leadRecord.Group_Seat_Count__c != null &&
+        leadRecord.Group_Seat_Count__c > groupLeads.size())
+        ? leadRecord.Group_Seat_Count__c.intValue()
+        : groupLeads.size();
+
+      if (
+        !leadRecord.Is_VIP_Request__c &&
+        eventProduct.Remaining_Seats__c < expectedSeatCount
+      ) {
+        payment.Status__c = 'Refund Required';
+        payment.Failure_Reason__c = 'Event sold out - automatic refund initiated';
+        payment.Razorpay_Payment_Id__c = razorpayPaymentId;
+        update as system payment;
+
+        for (Lead gl : groupLeads) {
+          gl.Status = 'Closed - Not Converted';
+          gl.LeadSource = WAITLIST_LEAD_SOURCE;
+        }
+        update as system groupLeads;
+
+        if (String.isNotBlank(razorpayPaymentId)) {
+          System.enqueueJob(
+            new RazorpayService.RefundPaymentQueueable(
+              razorpayPaymentId,
+              payment.Amount__c,
+              payment.Id,
+              true
+            )
+          );
+        }
+
+        sendRefundNotificationEmail(leadRecord, eventProduct);
+        return 'Refund Initiated';
+      }
+
+      Id ownerId = resolveInternalOwnerId(eventProduct.CreatedById);
+      if (ownerId == null) {
+        Database.rollback(sp);
+        throw new AuraHandledException(
+          'No active internal user available for record ownership'
+        );
+      }
+
+      String stageName = leadRecord.Is_VIP_Request__c
+        ? APPROVED_STAGE
+        : CONFIRMED_STAGE;
+      Decimal unitPrice = groupLeads.size() > 0 &&
+        payment.Amount__c != null
+        ? (payment.Amount__c / groupLeads.size())
+            .setScale(2, RoundingMode.HALF_UP)
+        : payment.Amount__c;
+
+      List<Opportunity> createdOpps = convertGroupLeadsAndCreateBookings(
+        groupLeads,
+        eventProduct,
+        ownerId,
+        stageName,
+        leadRecord.Group_Key__c,
+        payment.Id,
+        unitPrice,
+        razorpayPaymentId,
+        false,
+        true
+      );
+
+      payment.Status__c = 'Paid';
+      payment.Opportunity__c = createdOpps.isEmpty() ? null : createdOpps[0].Id;
+      payment.Razorpay_Payment_Id__c = razorpayPaymentId;
+      payment.Paid_At__c = System.now();
+      update as system payment;
+
+      return 'Confirmed';
+    } catch (Exception ex) {
+      Database.rollback(sp);
+      throw ex;
+    }
+  }
+
+  private static void sendRefundNotificationEmail(
+    Lead leadRecord,
+    Product2 eventProduct
+  ) {
+    try {
+      List<OrgWideEmailAddress> owes = [
+        SELECT Id
+        FROM OrgWideEmailAddress
+        WHERE Address = 'workevoqdipak@gmail.com'
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+      String greeting = String.isBlank(leadRecord.FirstName)
+        ? 'there'
+        : leadRecord.FirstName;
+      String body =
+        'Hi ' +
+        greeting +
+        ',\n\n' +
+        'We sincerely apologize, but ' +
+        eventProduct.Name +
+        ' has reached full capacity.\n\n' +
+        'Your payment has been automatically refunded to your original payment method within 5-7 business days.\n\n' +
+        'You have been added to our waitlist and will be notified if seats become available.\n\n' +
+        'We appreciate your interest and hope to see you at future events!\n\n' +
+        'Best regards,\n' +
+        'The Events Team';
+
+      Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+      mail.setToAddresses(new List<String>{ leadRecord.Email });
+      mail.setSubject('Event Sold Out - Refund Initiated');
+      mail.setPlainTextBody(body);
+      if (!owes.isEmpty()) {
+        mail.setOrgWideEmailAddressId(owes[0].Id);
+      }
+      Messaging.sendEmail(
+        new List<Messaging.SingleEmailMessage>{ mail },
+        false
+      );
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Refund notification email failed: ' + ex.getMessage()
+      );
+    }
   }
 
   // ==========================================
@@ -952,11 +1410,21 @@ public without sharing class PublicRegistrationService {
             selectedProduct.Name
         );
 
-        Database.insert(
-          primaryLead,
-          allowDuplicateDmlOptions(),
-          AccessLevel.SYSTEM_MODE
-        );
+        Boolean directCheckout = 'true'
+          .equalsIgnoreCase(getText(data, 'directCheckout'));
+
+        if (directCheckout) {
+          LeadHandler.skipPendingPaymentEvent = true;
+        }
+        try {
+          Database.insert(
+            primaryLead,
+            allowDuplicateDmlOptions(),
+            AccessLevel.SYSTEM_MODE
+          );
+        } finally {
+          LeadHandler.skipPendingPaymentEvent = false;
+        }
 
         if (attendees.size() > 1) {
           List<Lead> coLeads = new List<Lead>();
@@ -997,6 +1465,17 @@ public without sharing class PublicRegistrationService {
             coLeads,
             allowDuplicateDmlOptions(),
             AccessLevel.SYSTEM_MODE
+          );
+        }
+
+        if (directCheckout) {
+          return JSON.serialize(
+            new Map<String, Object>{
+              'status' => 'CHECKOUT_READY',
+              'leadId' => String.valueOf(primaryLead.Id),
+              'groupKey' => groupKey,
+              'checkoutToken' => signCheckoutToken(primaryLead.Id, groupKey)
+            }
           );
         }
 

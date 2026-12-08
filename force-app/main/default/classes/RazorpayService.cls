@@ -26,6 +26,224 @@ public without sharing class RazorpayService {
     public String status;
   }
 
+  public class OrderResponse {
+    public String id;
+    public Integer amount;
+    public String currencyCode;
+    public String status;
+    public String receipt;
+  }
+
+  public class PaymentDetails {
+    public String id;
+    public String order_id;
+    public String status;
+    public Integer amount;
+    public String currencyCode;
+  }
+
+  /**
+   * Creates a Razorpay Order for in-page Checkout Modal (no redirect).
+   */
+  public static OrderResponse createOrder(
+    Lead leadRecord,
+    Product2 eventProduct,
+    Decimal amount
+  ) {
+    if (
+      leadRecord == null ||
+      eventProduct == null ||
+      amount == null ||
+      amount <= 0
+    ) {
+      throw new RazorpayException('Invalid parameters for order creation.');
+    }
+
+    try {
+      Razorpay_Settings__mdt settings = getRazorpaySettings();
+      Integer amountInPaise = Integer.valueOf(amount * 100);
+      Integer seatCount = (leadRecord.Group_Seat_Count__c != null &&
+        leadRecord.Group_Seat_Count__c > 1 &&
+        !leadRecord.Is_VIP_Request__c)
+        ? leadRecord.Group_Seat_Count__c.intValue()
+        : 1;
+
+      Map<String, Object> requestBody = new Map<String, Object>{
+        'amount' => amountInPaise,
+        'currency' => String.isNotBlank(settings.Default_Currency__c)
+          ? settings.Default_Currency__c
+          : 'INR',
+        'receipt' => String.valueOf(leadRecord.Id),
+        'payment_capture' => 1,
+        'notes' => new Map<String, String>{
+          'lead_id' => leadRecord.Id,
+          'event_id' => eventProduct.Id,
+          'event_name' => eventProduct.Name,
+          'seat_count' => String.valueOf(seatCount)
+        }
+      };
+
+      HttpRequest req = new HttpRequest();
+      req.setEndpoint(NAMED_CREDENTIAL + '/v1/orders');
+      req.setMethod('POST');
+      req.setHeader('Content-Type', 'application/json');
+      req.setBody(JSON.serialize(requestBody));
+      req.setTimeout(30000);
+
+      HttpResponse res = new Http().send(req);
+      if (res.getStatusCode() == 200 || res.getStatusCode() == 201) {
+        Map<String, Object> raw = (Map<String, Object>) JSON.deserializeUntyped(
+          res.getBody()
+        );
+        OrderResponse order = new OrderResponse();
+        order.id = (String) raw.get('id');
+        order.status = (String) raw.get('status');
+        order.receipt = (String) raw.get('receipt');
+        order.currencyCode = (String) raw.get('currency');
+        Object amtRaw = raw.get('amount');
+        if (amtRaw != null) {
+          order.amount = Integer.valueOf(String.valueOf(amtRaw));
+        }
+        return order;
+      }
+      throw new RazorpayException(
+        'Razorpay order API error: ' +
+          res.getStatusCode() +
+          ' - ' +
+          res.getBody()
+      );
+    } catch (RazorpayException ex) {
+      throw ex;
+    } catch (Exception ex) {
+      throw new RazorpayException('Failed to create order: ' + ex.getMessage());
+    }
+  }
+
+  /**
+   * Creates or reuses an active Pending Payment__c backed by a Razorpay Order ID.
+   * Performs HTTP callout BEFORE DML so it runs safely inside @AuraEnabled transactions.
+   */
+  public static Payment__c createAndPersistOrder(Id leadId) {
+    if (leadId == null) {
+      throw new RazorpayException('Lead ID is required.');
+    }
+
+    List<Payment__c> existing = [
+      SELECT Id, Razorpay_Order_Id__c, Amount__c, Currency_Code__c, Status__c
+      FROM Payment__c
+      WHERE
+        Lead__c = :leadId
+        AND Status__c = 'Pending'
+        AND Razorpay_Order_Id__c != NULL
+        AND Expires_At__c > :System.now()
+      WITH SYSTEM_MODE
+      ORDER BY CreatedDate DESC
+      LIMIT 1
+    ];
+    if (!existing.isEmpty()) {
+      return existing[0];
+    }
+
+    List<Lead> leads = [
+      SELECT
+        Id,
+        FirstName,
+        LastName,
+        Email,
+        Phone,
+        Event_Product__c,
+        Event_Product__r.Name,
+        Event_Product__r.Ticket_Price__c,
+        Group_Seat_Count__c,
+        Is_VIP_Request__c
+      FROM Lead
+      WHERE Id = :leadId
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ];
+    if (leads.isEmpty()) {
+      throw new RazorpayException('Lead not found: ' + leadId);
+    }
+
+    Lead leadRecord = leads[0];
+    if (
+      leadRecord.Event_Product__r?.Ticket_Price__c == null ||
+      leadRecord.Event_Product__r.Ticket_Price__c <= 0
+    ) {
+      throw new RazorpayException('Invalid ticket price for Lead: ' + leadId);
+    }
+
+    Integer seatCount = (leadRecord.Group_Seat_Count__c != null &&
+      leadRecord.Group_Seat_Count__c > 1 &&
+      !leadRecord.Is_VIP_Request__c)
+      ? leadRecord.Group_Seat_Count__c.intValue()
+      : 1;
+    Decimal totalAmount =
+      leadRecord.Event_Product__r.Ticket_Price__c * seatCount;
+
+    OrderResponse order = createOrder(
+      leadRecord,
+      leadRecord.Event_Product__r,
+      totalAmount
+    );
+
+    Payment__c payment = new Payment__c(
+      Lead__c = leadId,
+      Event_Product__c = leadRecord.Event_Product__c,
+      Amount__c = totalAmount,
+      Currency_Code__c = String.isNotBlank(order.currencyCode)
+        ? order.currencyCode
+        : 'INR',
+      Status__c = 'Pending',
+      Razorpay_Order_Id__c = order.id,
+      Expires_At__c = System.now().addMinutes(DEFAULT_EXPIRY_MINUTES)
+    );
+    insert as system payment;
+    return payment;
+  }
+
+  /**
+   * Verifies a captured/authorized Razorpay payment server-side via Named Credential.
+   */
+  public static PaymentDetails fetchPayment(String razorpayPaymentId) {
+    if (String.isBlank(razorpayPaymentId)) {
+      throw new RazorpayException('Payment ID is required.');
+    }
+
+    HttpRequest req = new HttpRequest();
+    req.setEndpoint(
+      NAMED_CREDENTIAL +
+        '/v1/payments/' +
+        EncodingUtil.urlEncode(razorpayPaymentId.trim(), 'UTF-8')
+    );
+    req.setMethod('GET');
+    req.setTimeout(30000);
+
+    HttpResponse res = new Http().send(req);
+    if (res.getStatusCode() != 200) {
+      throw new RazorpayException(
+        'Razorpay payment lookup failed: ' +
+          res.getStatusCode() +
+          ' - ' +
+          res.getBody()
+      );
+    }
+
+    Map<String, Object> raw = (Map<String, Object>) JSON.deserializeUntyped(
+      res.getBody()
+    );
+    PaymentDetails details = new PaymentDetails();
+    details.id = (String) raw.get('id');
+    details.order_id = (String) raw.get('order_id');
+    details.status = (String) raw.get('status');
+    details.currencyCode = (String) raw.get('currency');
+    Object amtRaw = raw.get('amount');
+    if (amtRaw != null) {
+      details.amount = Integer.valueOf(String.valueOf(amtRaw));
+    }
+    return details;
+  }
+
   /**
    * Creates a Razorpay payment link for a Lead registration.
    *
@@ -264,9 +482,9 @@ public without sharing class RazorpayService {
    * @return Razorpay_Settings__mdt record
    */
   @TestVisible
-  private static Razorpay_Settings__mdt getRazorpaySettings() {
+  public static Razorpay_Settings__mdt getRazorpaySettings() {
     List<Razorpay_Settings__mdt> settings = [
-      SELECT Default_Currency__c, Callback_Base_URL__c, Web__c
+      SELECT Default_Currency__c, Callback_Base_URL__c, Web__c, Key_Id__c
       FROM Razorpay_Settings__mdt
       WHERE DeveloperName = 'Default'
       WITH SYSTEM_MODE

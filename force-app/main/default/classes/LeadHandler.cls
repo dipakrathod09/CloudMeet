@@ -6,6 +6,8 @@ public without sharing class LeadHandler {
   private static final Integer STANDARD_PAYMENT_EXPIRY_MINUTES = 60;
 
   private static Set<Id> processedLeadIds = new Set<Id>();
+  @TestVisible
+  public static Boolean skipPendingPaymentEvent = false;
 
   /**
    * Main entry point for Lead trigger events.
@@ -51,6 +53,7 @@ public without sharing class LeadHandler {
       }
       // Check for Pending Payment (only primary/standalone buyer triggers payment link)
       else if (
+        !skipPendingPaymentEvent &&
         oldLead == null &&
         newLead.Status == 'Pending Payment' &&
         newLead.Primary_Group_Lead__c == null

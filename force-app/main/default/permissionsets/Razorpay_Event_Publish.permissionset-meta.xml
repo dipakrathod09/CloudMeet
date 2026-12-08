@@ -37,6 +37,10 @@
         <enabled>true</enabled>
     </pageAccesses>
     <pageAccesses>
+        <apexPage>RazorpayCheckout</apexPage>
+        <enabled>true</enabled>
+    </pageAccesses>
+    <pageAccesses>
         <apexPage>RecaptchaWidget</apexPage>
         <enabled>true</enabled>
     </pageAccesses>

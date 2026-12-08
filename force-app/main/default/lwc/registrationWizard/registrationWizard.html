@@ -858,5 +858,16 @@
         </div>
       </section>
     </template>
+
+    <!-- In-Page Razorpay Standard Checkout Modal Overlay (Test Mode ribbon) -->
+    <template lwc:if={showCheckoutOverlay}>
+      <iframe
+        class="razorpay-checkout-frame"
+        src={razorpayIframeUrl}
+        title="Razorpay Checkout"
+        frameborder="0"
+      >
+      </iframe>
+    </template>
   </div>
 </template>

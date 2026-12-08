@@ -1,4 +1,4 @@
-// Find the Experience Cloud guest user and assign Razorpay_Event_Publish
+// Find the Experience Cloud guest user and assign Razorpay_Event_Publish & Razorpay_API_Access
 List<User> guestUsers = [
     SELECT Id, Name, ProfileId, Profile.Name, IsActive
     FROM User
@@ -15,23 +15,37 @@ for (User u : guestUsers) {
 List<PermissionSet> psList = [
     SELECT Id, Name
     FROM PermissionSet
-    WHERE Name = 'Razorpay_Event_Publish'
-    LIMIT 1
+    WHERE Name IN ('Razorpay_Event_Publish', 'Razorpay_API_Access')
 ];
 
 if (psList.isEmpty()) {
-    System.debug('Permission set Razorpay_Event_Publish not found.');
+    System.debug('Target permission sets not found.');
 } else if (guestUsers.isEmpty()) {
     System.debug('No guest users found.');
 } else {
-    // Assign to all active guest users (only one site)
+    Set<String> existingPairs = new Set<String>();
+    for (PermissionSetAssignment existing : [
+        SELECT AssigneeId, PermissionSetId
+        FROM PermissionSetAssignment
+        WHERE AssigneeId IN :guestUsers
+        AND PermissionSetId IN :psList
+    ]) {
+        existingPairs.add(existing.AssigneeId + ':' + existing.PermissionSetId);
+    }
+
     List<PermissionSetAssignment> assignments = new List<PermissionSetAssignment>();
     for (User u : guestUsers) {
-        assignments.add(new PermissionSetAssignment(
-            AssigneeId = u.Id,
-            PermissionSetId = psList[0].Id
-        ));
+        for (PermissionSet ps : psList) {
+            if (!existingPairs.contains(u.Id + ':' + ps.Id)) {
+                assignments.add(new PermissionSetAssignment(
+                    AssigneeId = u.Id,
+                    PermissionSetId = ps.Id
+                ));
+            }
+        }
     }
-    insert assignments;
-    System.debug('Assigned Razorpay_Event_Publish to ' + assignments.size() + ' guest user(s).');
+    if (!assignments.isEmpty()) {
+        insert assignments;
+    }
+    System.debug('Added ' + assignments.size() + ' guest permission set assignment(s).');
 }

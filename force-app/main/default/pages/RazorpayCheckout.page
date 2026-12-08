@@ -1,0 +1,116 @@
+<apex:page
+  showHeader="false"
+  sidebar="false"
+  standardStylesheets="false"
+  applyHtmlTag="false"
+  applyBodyTag="false"
+  docType="html-5.0"
+>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <style>
+        * {
+          box-sizing: border-box;
+        }
+        html,
+        body {
+          margin: 0;
+          padding: 0;
+          width: 100%;
+          height: 100%;
+          background: transparent;
+          overflow: hidden;
+          font-family:
+            -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+      </style>
+      <script
+        src="https://checkout.razorpay.com/v1/checkout.js"
+        onload="onCheckoutLoaded()"
+      ></script>
+      <script>
+        var queuedOptions = null;
+
+        function notifyParent(type, payload) {
+          window.parent.postMessage(
+            { source: "razorpay-checkout", type: type, payload: payload || {} },
+            window.location.origin
+          );
+        }
+
+        function openCheckout(opts) {
+          if (!opts) return;
+          if (typeof window.Razorpay !== "function") {
+            queuedOptions = opts;
+            return;
+          }
+          queuedOptions = null;
+          try {
+            var rzp = new window.Razorpay({
+              key: opts.key,
+              amount: opts.amount,
+              currency: opts.currency || "INR",
+              name: opts.name || "CloudMeet",
+              description: opts.description || "Event Registration",
+              order_id: opts.order_id,
+              prefill: opts.prefill || {},
+              theme: { color: "#4671B7" },
+              handler: function (response) {
+                notifyParent("PAYMENT_SUCCESS", response);
+              },
+              modal: {
+                ondismiss: function () {
+                  notifyParent("PAYMENT_DISMISSED", {});
+                }
+              }
+            });
+            rzp.on("payment.failed", function (resp) {
+              var err = resp && resp.error ? resp.error : {};
+              notifyParent("PAYMENT_FAILED", {
+                code: err.code || "",
+                description: err.description || "Payment failed.",
+                reason: err.reason || ""
+              });
+            });
+            rzp.open();
+          } catch (err) {
+            notifyParent("CHECKOUT_ERROR", {
+              message:
+                err && err.message
+                  ? err.message
+                  : "Unable to launch Razorpay modal."
+            });
+          }
+        }
+
+        function onCheckoutLoaded() {
+          notifyParent("CHECKOUT_READY", {});
+          if (queuedOptions) {
+            openCheckout(queuedOptions);
+          }
+        }
+
+        window.addEventListener("message", function (event) {
+          if (event.origin !== window.location.origin) return;
+          var msg = event.data;
+          if (
+            msg &&
+            msg.source === "cloudmeet-wizard" &&
+            msg.type === "OPEN_CHECKOUT"
+          ) {
+            openCheckout(msg.options);
+          }
+        });
+
+        window.addEventListener("DOMContentLoaded", function () {
+          if (typeof window.Razorpay === "function") {
+            notifyParent("CHECKOUT_READY", {});
+          }
+        });
+      </script>
+    </head>
+    <body></body>
+  </html>
+</apex:page>

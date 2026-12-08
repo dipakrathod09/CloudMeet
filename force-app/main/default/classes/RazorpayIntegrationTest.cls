@@ -27,11 +27,23 @@ private class RazorpayIntegrationTest {
           '{"id":"plink_test_001","short_url":"https://rzp.io/i/test001",' +
           '"status":"created","amount":49900,"currency":"INR","expire_by":1893456000}'
         );
+      } else if (req.getEndpoint().contains('/v1/orders')) {
+        res.setStatusCode(200);
+        res.setBody(
+          '{"id":"order_test_001","status":"created","amount":49900,"currency":"INR"}'
+        );
       } else if (req.getEndpoint().contains('/refund')) {
         res.setStatusCode(200);
         res.setBody(
           '{"id":"rfnd_test_001","payment_id":"pay_test_001",' +
           '"amount":49900,"currency":"INR","status":"processed"}'
+        );
+      } else if (
+        req.getMethod() == 'GET' && req.getEndpoint().contains('/v1/payments/')
+      ) {
+        res.setStatusCode(200);
+        res.setBody(
+          '{"id":"pay_order_001","order_id":"order_test_001","status":"captured","amount":49900,"currency":"INR"}'
         );
       } else {
         res.setStatusCode(200);
@@ -238,7 +250,7 @@ private class RazorpayIntegrationTest {
 
   @IsTest
   static void testWebhookSecurityAndUnhandledEvent() {
-    String body = '{"event":"order.paid","payload":{}}';
+    String body = '{"event":"invoice.issued","payload":{}}';
     setupRestContext(body, 'invalid_signature');
     RazorpayWebhookResource.WebhookResponse badSig = RazorpayWebhookResource.handleWebhook();
     System.assertEquals(false, badSig.success);
@@ -1019,5 +1031,136 @@ private class RazorpayIntegrationTest {
       [SELECT Status FROM Lead WHERE Id = :leadRec.Id].Status
     );
     System.assertEquals('FAILED', pollRes.get('status'));
+  }
+
+  @IsTest
+  static void testCreateCheckoutOrderReturnsOpenModal() {
+    Product2 paidEvent = createPaidEvent('Modal Create Conf', 5, 499, false);
+    List<User> guests = [
+      SELECT Id
+      FROM User
+      WHERE UserType = 'Guest' AND IsActive = TRUE
+      LIMIT 1
+    ];
+    System.assert(!guests.isEmpty());
+
+    Map<String, Object> payload = buildPayload(
+      paidEvent.Id,
+      'modal.create@example.com'
+    );
+    payload.put('groupKey', 'CM-MODAL-CREATE-01');
+    payload.put('directCheckout', 'true');
+
+    String regJson;
+    System.runAs(guests[0]) {
+      regJson = EventController.registerCandidate(payload);
+    }
+
+    Map<String, Object> ready = (Map<String, Object>) JSON.deserializeUntyped(
+      regJson
+    );
+    System.assertEquals('CHECKOUT_READY', ready.get('status'));
+    String leadId = (String) ready.get('leadId');
+    String groupKey = (String) ready.get('groupKey');
+    String token = (String) ready.get('checkoutToken');
+
+    Test.setMock(HttpCalloutMock.class, new RazorpayHttpMock());
+    Test.startTest();
+    Map<String, Object> modalOrder = PublicRegistrationService.createCheckoutOrder(
+      leadId,
+      groupKey,
+      token
+    );
+    Test.stopTest();
+
+    System.assertEquals('OPEN_MODAL', modalOrder.get('status'));
+    System.assertEquals('order_test_001', modalOrder.get('orderId'));
+    System.assertEquals(49900, modalOrder.get('amountInPaise'));
+    System.assertEquals(
+      'order_test_001',
+      [
+        SELECT Razorpay_Order_Id__c
+        FROM Payment__c
+        WHERE Lead__c = :leadId
+        LIMIT 1
+      ]
+      .Razorpay_Order_Id__c
+    );
+  }
+
+  @IsTest
+  static void testConfirmOrderPaymentAndWebhookIdempotency() {
+    Product2 paidEvent = createPaidEvent('Modal Order Conf', 5, 499, false);
+    Lead leadRec = new Lead(
+      FirstName = 'Riya',
+      LastName = 'Sharma',
+      Email = 'modal.order@example.com',
+      Company = 'Acme Events Pvt Ltd',
+      Status = 'Pending Payment',
+      LeadSource = 'Event Registration',
+      Event_Product__c = paidEvent.Id,
+      Group_Key__c = 'CM-MODAL-001',
+      Group_Seat_Count__c = 1
+    );
+    insert as system leadRec;
+
+    insert as system new Payment__c(
+      Lead__c = leadRec.Id,
+      Event_Product__c = paidEvent.Id,
+      Amount__c = 499,
+      Currency_Code__c = 'INR',
+      Status__c = 'Pending',
+      Razorpay_Order_Id__c = 'order_test_001',
+      Expires_At__c = System.now().addHours(1)
+    );
+
+    String token = PublicRegistrationService.signCheckoutToken(
+      leadRec.Id,
+      'CM-MODAL-001'
+    );
+
+    Test.setMock(HttpCalloutMock.class, new RazorpayHttpMock());
+    Test.startTest();
+    Map<String, Object> confirmRes = PublicRegistrationService.confirmOrderPayment(
+      leadRec.Id,
+      'CM-MODAL-001',
+      token,
+      'order_test_001',
+      'pay_order_001'
+    );
+    System.assertEquals('CONFIRMED', confirmRes.get('status'));
+
+    // Webhook arriving slightly after synchronous confirmation must be idempotent
+    String orderWebhook = JSON.serialize(
+      new Map<String, Object>{
+        'event' => 'order.paid',
+        'payload' => new Map<String, Object>{
+          'order' => new Map<String, Object>{
+            'entity' => new Map<String, Object>{ 'id' => 'order_test_001' }
+          },
+          'payment' => new Map<String, Object>{
+            'entity' => new Map<String, Object>{
+              'id' => 'pay_order_001',
+              'order_id' => 'order_test_001'
+            }
+          }
+        }
+      }
+    );
+    setupRestContext(orderWebhook, signBody(orderWebhook));
+    RazorpayWebhookResource.WebhookResponse whRes = RazorpayWebhookResource.handleWebhook();
+    System.assertEquals(true, whRes.success);
+    System.assertEquals('Already Processed', whRes.status);
+    Test.stopTest();
+
+    System.assertEquals(
+      4,
+      [SELECT Remaining_Seats__c FROM Product2 WHERE Id = :paidEvent.Id]
+      .Remaining_Seats__c
+    );
+    System.assertEquals(
+      true,
+      [SELECT IsConverted FROM Lead WHERE Id = :leadRec.Id].IsConverted
+    );
   }
 }

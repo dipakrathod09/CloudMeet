@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Razorpay_Order_Id__c</fullName>
+    <description
+  >Razorpay Order ID (order_...) for in-page Standard Checkout Modal transactions.</description>
+    <externalId>true</externalId>
+    <label>Razorpay Order ID</label>
+    <length>80</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>
