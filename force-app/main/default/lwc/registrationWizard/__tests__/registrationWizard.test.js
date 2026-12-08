@@ -212,27 +212,6 @@ describe("c-registration-wizard", () => {
     );
     expect(calendarLink).not.toBeNull();
     expect(calendarLink.getAttribute("href")).toContain("CloudMeet+AI+Summit");
-
-    const icsBtn = element.shadowRoot.querySelector(".calendar-actions button");
-    expect(icsBtn.textContent.trim()).toBe("Download .ics Invite");
-
-    const origCreateUrl = URL.createObjectURL;
-    const origRevokeUrl = URL.revokeObjectURL;
-    URL.createObjectURL = jest.fn(() => "blob:mock-ics");
-    URL.revokeObjectURL = jest.fn();
-    const clickSpy = jest
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
-
-    icsBtn.click();
-
-    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock-ics");
-
-    clickSpy.mockRestore();
-    URL.createObjectURL = origCreateUrl;
-    URL.revokeObjectURL = origRevokeUrl;
   });
 
   it("switches to Track Registration via cmnavigate and queries lookupRegistration", async () => {

@@ -581,55 +581,6 @@ export default class RegistrationWizard extends LightningElement {
     return `https://calendar.google.com/calendar/render?${params.toString()}`;
   }
 
-  handleDownloadCalendar() {
-    const start = this.calendarStartDate;
-    if (!start) return;
-    const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-    const fmt = (dt) =>
-      dt
-        .toISOString()
-        .replace(/[-:]/g, "")
-        .replace(/\.\d{3}Z$/, "Z");
-    const escapeIcs = (text) =>
-      String(text || "")
-        .replace(/\\/g, "\\\\")
-        .replace(/;/g, "\\;")
-        .replace(/,/g, "\\,")
-        .replace(/\r?\n/g, "\\n");
-
-    const uid = `${this.successBookingRef || start.getTime()}@cloudmeet`;
-    const details = this.successBookingRef
-      ? `Booking Reference: ${this.successBookingRef}`
-      : this.successEventDescription || "Registered via CloudMeet";
-    const icsLines = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//CloudMeet//Event Portal//EN",
-      "CALSCALE:GREGORIAN",
-      "METHOD:REQUEST",
-      "BEGIN:VEVENT",
-      `UID:${escapeIcs(uid)}`,
-      `DTSTAMP:${fmt(new Date())}`,
-      `DTSTART:${fmt(start)}`,
-      `DTEND:${fmt(end)}`,
-      `SUMMARY:${escapeIcs(this.successEventName || "CloudMeet Event")}`,
-      `DESCRIPTION:${escapeIcs(details)}`,
-      "STATUS:CONFIRMED",
-      "END:VEVENT",
-      "END:VCALENDAR"
-    ].join("\r\n");
-
-    const blob = new Blob([icsLines], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "CloudMeet-Invite.ics";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
   get successBadgeIconClass() {
     const positive =
       this.resultStatus === "Confirmed" ||
