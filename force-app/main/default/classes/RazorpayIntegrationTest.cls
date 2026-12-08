@@ -948,4 +948,76 @@ private class RazorpayIntegrationTest {
       System.assertEquals('Event Waitlist', l.LeadSource);
     }
   }
+
+  @IsTest
+  static void testPaymentFailedByNotesLeadIdAndFastFailPoll() {
+    Product2 ev = createPaidEvent('Fail Match Summit', 5, 499, false);
+    Lead leadRec = new Lead(
+      FirstName = 'Fail',
+      LastName = 'Attendee',
+      Email = 'fail.match@example.com',
+      Company = 'Fail Co',
+      Status = 'Pending Payment',
+      Event_Product__c = ev.Id,
+      Group_Key__c = 'TEST-FAIL-NOTE-1'
+    );
+    insert as system leadRec;
+
+    // Real Razorpay link-created state: Razorpay_Payment_Id__c is null until paid
+    Payment__c pendingPay = new Payment__c(
+      Lead__c = leadRec.Id,
+      Event_Product__c = ev.Id,
+      Amount__c = 499,
+      Currency_Code__c = 'INR',
+      Status__c = 'Pending',
+      Razorpay_Payment_Link_Id__c = 'plink_fail_note_01',
+      Expires_At__c = System.now().addHours(1)
+    );
+    insert as system pendingPay;
+
+    String failBody = JSON.serialize(
+      new Map<String, Object>{
+        'event' => 'payment.failed',
+        'payload' => new Map<String, Object>{
+          'payment' => new Map<String, Object>{
+            'entity' => new Map<String, Object>{
+              'id' => 'pay_declined_note_01',
+              'error_reason' => 'insufficient_funds',
+              'notes' => new Map<String, Object>{
+                'lead_id' => String.valueOf(leadRec.Id)
+              }
+            }
+          }
+        }
+      }
+    );
+
+    Test.startTest();
+    setupRestContext(failBody, signBody(failBody));
+    RazorpayWebhookResource.WebhookResponse res = RazorpayWebhookResource.handleWebhook();
+    Map<String, Object> pollRes = PublicRegistrationService.getPendingPaymentByGroup(
+      'fail.match@example.com',
+      ev.Id,
+      'TEST-FAIL-NOTE-1'
+    );
+    Test.stopTest();
+
+    System.assertEquals(true, res.success);
+    Payment__c updatedPay = [
+      SELECT Status__c, Razorpay_Payment_Id__c, Failure_Reason__c
+      FROM Payment__c
+      WHERE Id = :pendingPay.Id
+    ];
+    System.assertEquals('Failed', updatedPay.Status__c);
+    System.assertEquals(
+      'pay_declined_note_01',
+      updatedPay.Razorpay_Payment_Id__c
+    );
+    System.assertEquals('insufficient_funds', updatedPay.Failure_Reason__c);
+    System.assertEquals(
+      'Payment Failed',
+      [SELECT Status FROM Lead WHERE Id = :leadRec.Id].Status
+    );
+    System.assertEquals('FAILED', pollRes.get('status'));
+  }
 }

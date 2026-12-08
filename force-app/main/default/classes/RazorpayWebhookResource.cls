@@ -402,24 +402,77 @@ global without sharing class RazorpayWebhookResource {
 
     try {
       Map<String, Object> paymentData = extractEntity(payload, 'payment');
-      if (paymentData == null) {
+      Map<String, Object> paymentLink = extractEntity(payload, 'payment_link');
+      if (paymentData == null && paymentLink == null) {
         response.message = 'Missing payment in payload';
         return response;
       }
-      String paymentId = (String) paymentData.get('id');
-      String errorReason = (String) paymentData.get('error_reason');
+      String paymentId = paymentData != null
+        ? (String) paymentData.get('id')
+        : null;
+      String paymentLinkId = paymentLink != null
+        ? (String) paymentLink.get('id')
+        : null;
+      String errorReason = paymentData != null
+        ? (String) paymentData.get('error_reason')
+        : null;
 
-      List<Payment__c> payments = [
-        SELECT Id, Status__c, Lead__c, Lead__r.Group_Key__c
-        FROM Payment__c
-        WHERE Razorpay_Payment_Id__c = :paymentId
-        WITH SYSTEM_MODE
-        LIMIT 1
-      ];
+      Id noteLeadId;
+      if (
+        paymentData != null &&
+        paymentData.get('notes') instanceof Map<String, Object>
+      ) {
+        Map<String, Object> notes = (Map<String, Object>) paymentData.get(
+          'notes'
+        );
+        String rawLeadId = notes != null ? (String) notes.get('lead_id') : null;
+        if (String.isNotBlank(rawLeadId)) {
+          try {
+            noteLeadId = Id.valueOf(rawLeadId.trim());
+          } catch (Exception ignoreEx) {
+            noteLeadId = null;
+          }
+        }
+      }
+
+      List<Payment__c> payments = new List<Payment__c>();
+      if (String.isNotBlank(paymentLinkId)) {
+        payments = [
+          SELECT Id, Status__c, Lead__c, Lead__r.Group_Key__c
+          FROM Payment__c
+          WHERE Razorpay_Payment_Link_Id__c = :paymentLinkId
+          WITH SYSTEM_MODE
+          ORDER BY CreatedDate DESC
+          LIMIT 1
+        ];
+      }
+      if (payments.isEmpty() && String.isNotBlank(paymentId)) {
+        payments = [
+          SELECT Id, Status__c, Lead__c, Lead__r.Group_Key__c
+          FROM Payment__c
+          WHERE Razorpay_Payment_Id__c = :paymentId
+          WITH SYSTEM_MODE
+          ORDER BY CreatedDate DESC
+          LIMIT 1
+        ];
+      }
+      if (payments.isEmpty() && noteLeadId != null) {
+        payments = [
+          SELECT Id, Status__c, Lead__c, Lead__r.Group_Key__c
+          FROM Payment__c
+          WHERE Lead__c = :noteLeadId AND Status__c = 'Pending'
+          WITH SYSTEM_MODE
+          ORDER BY CreatedDate DESC
+          LIMIT 1
+        ];
+      }
 
       if (!payments.isEmpty()) {
         Payment__c payment = payments[0];
         payment.Status__c = 'Failed';
+        if (String.isNotBlank(paymentId)) {
+          payment.Razorpay_Payment_Id__c = paymentId;
+        }
         payment.Failure_Reason__c = errorReason;
         update as system payment;
 

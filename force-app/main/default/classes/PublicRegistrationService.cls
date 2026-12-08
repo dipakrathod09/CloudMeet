@@ -587,16 +587,8 @@ public without sharing class PublicRegistrationService {
   }
 
   // ==========================================
-  // 2B. GET PAYMENT LINK BY EMAIL AND EVENT
+  // 2B. GET PAYMENT LINK BY GROUP / EMAIL
   // ==========================================
-
-  @AuraEnabled
-  public static Map<String, Object> getPendingPaymentByEmail(
-    String email,
-    String eventId
-  ) {
-    return getPendingPaymentByGroup(email, eventId, null);
-  }
 
   @AuraEnabled
   public static Map<String, Object> getPendingPaymentByGroup(
@@ -617,47 +609,70 @@ public without sharing class PublicRegistrationService {
     String cleanGroupKey = String.isNotBlank(groupKey) ? groupKey.trim() : '';
 
     try {
+      Datetime nowTime = System.now();
+      Datetime recentCutoff = nowTime.addMinutes(-15);
+
       List<Payment__c> payments = String.isNotBlank(cleanGroupKey)
         ? [
-            SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Status__c
+            SELECT
+              Payment_URL__c,
+              Razorpay_Payment_Link_Id__c,
+              Status__c,
+              Expires_At__c,
+              CreatedDate
             FROM Payment__c
             WHERE
               Event_Product__c = :eventId
               AND Lead__r.Group_Key__c = :cleanGroupKey
-              AND Status__c = 'Pending'
-              AND Expires_At__c > :System.now()
+              AND Status__c IN ('Pending', 'Failed')
             WITH SYSTEM_MODE
             ORDER BY CreatedDate DESC
             LIMIT 1
           ]
         : [
-            SELECT Payment_URL__c, Razorpay_Payment_Link_Id__c, Status__c
+            SELECT
+              Payment_URL__c,
+              Razorpay_Payment_Link_Id__c,
+              Status__c,
+              Expires_At__c,
+              CreatedDate
             FROM Payment__c
             WHERE
               Event_Product__c = :eventId
               AND Lead__r.Email = :normalizedEmail
-              AND Status__c = 'Pending'
-              AND Expires_At__c > :System.now()
+              AND Status__c IN ('Pending', 'Failed')
+              AND CreatedDate >= :recentCutoff
             WITH SYSTEM_MODE
             ORDER BY CreatedDate DESC
             LIMIT 1
           ];
 
-      if (
-        !payments.isEmpty() && String.isNotBlank(payments[0].Payment_URL__c)
-      ) {
-        return new Map<String, Object>{
-          'status' => 'PAYMENT_REQUIRED',
-          'paymentUrl' => payments[0].Payment_URL__c,
-          'paymentLinkId' => payments[0].Razorpay_Payment_Link_Id__c
-        };
+      if (!payments.isEmpty()) {
+        Payment__c latest = payments[0];
+        if (latest.Status__c == 'Failed') {
+          return new Map<String, Object>{
+            'status' => 'FAILED',
+            'message' => 'Payment checkout could not be initialized right now. Please try again shortly.'
+          };
+        }
+        if (
+          latest.Status__c == 'Pending' &&
+          String.isNotBlank(latest.Payment_URL__c) &&
+          latest.Expires_At__c > nowTime
+        ) {
+          return new Map<String, Object>{
+            'status' => 'PAYMENT_REQUIRED',
+            'paymentUrl' => latest.Payment_URL__c,
+            'paymentLinkId' => latest.Razorpay_Payment_Link_Id__c
+          };
+        }
       }
 
       return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
     } catch (Exception ex) {
       System.debug(
         LoggingLevel.ERROR,
-        'getPendingPaymentByEmail error: ' + ex.getMessage()
+        'getPendingPaymentByGroup error: ' + ex.getMessage()
       );
       return new Map<String, Object>{ 'status' => 'ERROR' };
     }
@@ -779,6 +794,7 @@ public without sharing class PublicRegistrationService {
               Event_Product__c = :productId
               AND Lead__r.Group_Key__c = :clientGroupKey
               AND Status__c = 'Pending'
+              AND Payment_URL__c != NULL
               AND Expires_At__c > :System.now()
             WITH SYSTEM_MODE
             ORDER BY CreatedDate DESC
@@ -792,6 +808,7 @@ public without sharing class PublicRegistrationService {
                   Event_Product__c = :productId
                   AND Lead__r.Email = :email
                   AND Status__c = 'Pending'
+                  AND Payment_URL__c != NULL
                   AND Expires_At__c > :System.now()
                 WITH SYSTEM_MODE
                 ORDER BY CreatedDate DESC
@@ -809,7 +826,7 @@ public without sharing class PublicRegistrationService {
       }
 
       if (exceedsPerEmailCap(productId, attendees)) {
-        return 'REQUEST_RECEIVED';
+        return 'ALREADY_REGISTERED';
       }
 
       // Check if this is a PAID event
@@ -1036,96 +1053,6 @@ public without sharing class PublicRegistrationService {
   // ==========================================
   // 4. SHARED BOOKING, EMAIL & WAITLIST HELPERS
   // ==========================================
-
-  /**
-   * Inserts the Event Registration Opportunity along with its standard
-   * OpportunityLineItem (from Standard Pricebook) and OpportunityContactRole.
-   */
-  public static Opportunity createEventBooking(
-    Map<String, Object> data,
-    Product2 selectedProduct,
-    Contact attendee,
-    Id ownerId,
-    String stageName,
-    Boolean isGuest
-  ) {
-    return createEventBooking(
-      data,
-      selectedProduct,
-      attendee,
-      ownerId,
-      stageName,
-      isGuest,
-      null
-    );
-  }
-
-  public static Opportunity createEventBooking(
-    Map<String, Object> data,
-    Product2 selectedProduct,
-    Contact attendee,
-    Id ownerId,
-    String stageName,
-    Boolean isGuest,
-    DuplicateWarningInfo dupInfo
-  ) {
-    PricebookEntry pbe = ensureStandardPricebookEntry(selectedProduct.Id);
-    Id eventRegRtId = getEventRegistrationRecordTypeId();
-
-    String expStr = getText(data, 'yearsOfExperience');
-    Opportunity opp = new Opportunity(
-      Name = ('Event Interest - ' + selectedProduct.Name).left(120),
-      AccountId = attendee.AccountId,
-      Attendee__c = attendee.Id,
-      Event_Product__c = selectedProduct.Id,
-      StageName = stageName,
-      CloseDate = Date.today(),
-      Submitted_Company__c = getText(data, 'company'),
-      Submitted_Job_Title__c = getText(data, 'jobTitle'),
-      Qualification__c = getText(data, 'qualification'),
-      Years_of_Experience__c = String.isBlank(expStr)
-        ? 0
-        : Decimal.valueOf(expStr)
-    );
-    if (dupInfo != null) {
-      opp.Potential_Duplicate__c = dupInfo.isDuplicate;
-      opp.Duplicate_Warning__c = dupInfo.warningText;
-    }
-    if (eventRegRtId != null) {
-      opp.RecordTypeId = eventRegRtId;
-    }
-    if (pbe != null) {
-      opp.Pricebook2Id = pbe.Pricebook2Id;
-    }
-    if (ownerId != null) {
-      opp.OwnerId = ownerId;
-    }
-
-    Database.insert(
-      opp,
-      isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
-    );
-
-    if (pbe != null) {
-      OpportunityLineItem oli = new OpportunityLineItem(
-        OpportunityId = opp.Id,
-        PricebookEntryId = pbe.Id,
-        Quantity = 1,
-        UnitPrice = pbe.UnitPrice
-      );
-      Database.insert(oli, AccessLevel.SYSTEM_MODE);
-    }
-
-    OpportunityContactRole ocr = new OpportunityContactRole(
-      OpportunityId = opp.Id,
-      ContactId = attendee.Id,
-      Role = 'Attendee',
-      IsPrimary = true
-    );
-    Database.insert(ocr, AccessLevel.SYSTEM_MODE);
-
-    return opp;
-  }
 
   /**
    * Creates N Leads (with soft duplicate warnings), bulk-converts them into N Accounts/Contacts,
@@ -2141,93 +2068,6 @@ public without sharing class PublicRegistrationService {
     }
 
     return resolveInternalOwnerId(null);
-  }
-
-  // ==========================================
-  // 5. FIND OR CREATE CONTACT
-  // ==========================================
-
-  public static Contact createLeadAndConvert(
-    Map<String, Object> data,
-    String email,
-    Id productId,
-    Id ownerId,
-    DuplicateWarningInfo dupInfo,
-    Boolean isGuest
-  ) {
-    String firstName = getText(data, 'firstName');
-    String lastName = getText(data, 'lastName');
-    String company = getText(data, 'company');
-
-    Lead candidate = new Lead(
-      OwnerId = ownerId,
-      FirstName = firstName,
-      LastName = lastName,
-      Email = email,
-      Phone = getText(data, 'phone'),
-      Company = String.isBlank(company)
-        ? (firstName + ' ' + lastName)
-        : company,
-      Title = getText(data, 'jobTitle'),
-      Event_Product__c = productId,
-      Potential_Duplicate__c = dupInfo != null && dupInfo.isDuplicate,
-      Duplicate_Warning__c = dupInfo != null ? dupInfo.warningText : null
-    );
-    if (!isGuest && !Schema.sObjectType.Lead.isCreateable()) {
-      throw new AuraHandledException(
-        'Insufficient permissions to create Lead.'
-      );
-    }
-    AccessLevel mode = isGuest
-      ? AccessLevel.SYSTEM_MODE
-      : AccessLevel.USER_MODE;
-    Database.insert(candidate, allowDuplicateDmlOptions(), mode);
-
-    List<LeadStatus> convertedStatuses = [
-      SELECT MasterLabel
-      FROM LeadStatus
-      WHERE IsConverted = TRUE
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
-
-    Database.LeadConvert conversion = new Database.LeadConvert();
-    conversion.setLeadId(candidate.Id);
-    conversion.setConvertedStatus(convertedStatuses[0].MasterLabel);
-    conversion.setOwnerId(ownerId);
-    conversion.setDoNotCreateOpportunity(true);
-    conversion.setSendNotificationEmail(false);
-    conversion.setBypassAccountDedupeCheck(true);
-    conversion.setBypassContactDedupeCheck(true);
-
-    Database.LeadConvertResult result = Database.convertLead(
-      conversion,
-      false,
-      isGuest ? AccessLevel.SYSTEM_MODE : AccessLevel.USER_MODE
-    );
-
-    if (!result.isSuccess()) {
-      String errDetail = result.getErrors().isEmpty()
-        ? 'Unknown conversion error'
-        : result.getErrors()[0].getStatusCode() +
-          ': ' +
-          result.getErrors()[0].getMessage();
-      System.debug(LoggingLevel.ERROR, 'Lead conversion failed: ' + errDetail);
-      String msg = Test.isRunningTest()
-        ? 'Unable to process the attendee record (' + errDetail + ').'
-        : 'Unable to process the attendee record.';
-      AuraHandledException ahe = new AuraHandledException(msg);
-      ahe.setMessage(msg);
-      throw ahe;
-    }
-
-    return [
-      SELECT Id, AccountId
-      FROM Contact
-      WHERE Id = :result.getContactId()
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
   }
 
   private static String getText(Map<String, Object> data, String key) {

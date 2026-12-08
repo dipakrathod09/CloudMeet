@@ -4,6 +4,7 @@ import getOpenEvents from "@salesforce/apex/PublicRegistrationService.getOpenEve
 import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPortalConfig";
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
+import getPendingPaymentByGroup from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 
@@ -45,12 +46,6 @@ jest.mock(
 
 jest.mock(
   "@salesforce/apex/PublicRegistrationService.lookupRegistration",
-  () => ({ default: jest.fn() }),
-  { virtual: true }
-);
-
-jest.mock(
-  "@salesforce/apex/PublicRegistrationService.getPendingPaymentByEmail",
   () => ({ default: jest.fn() }),
   { virtual: true }
 );
@@ -427,5 +422,107 @@ describe("c-registration-wizard", () => {
 
     window.history.replaceState = origReplace;
     window.history.pushState({}, "", "/");
+  });
+
+  it("stops checkout polling immediately when payment link creation fails", async () => {
+    const paidEvents = [
+      {
+        ...MOCK_EVENTS[1],
+        Remaining_Seats__c: 8,
+        Ticket_Price__c: 499
+      }
+    ];
+    getRegisteredEventIds.mockResolvedValue([]);
+    registerCandidate.mockResolvedValue("REQUEST_RECEIVED");
+    getPendingPaymentByGroup.mockResolvedValue({
+      status: "FAILED",
+      message:
+        "Payment checkout could not be initialized right now. Please try again shortly."
+    });
+
+    const element = createElement("c-registration-wizard", {
+      is: RegistrationWizard
+    });
+    document.body.appendChild(element);
+
+    getOpenEvents.emit(paidEvents);
+    getPortalConfig.emit({ maxGroupSize: 5, maxPerEmail: 5 });
+    await flushMicrotasks();
+
+    element.shadowRoot.querySelector("button.event-card").click();
+    await flushMicrotasks();
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-input[data-field="firstName"]'
+      ),
+      "Asha"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-input[data-field="lastName"]'
+      ),
+      "Patel"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector('lightning-input[data-field="email"]'),
+      "asha.fail@example.com"
+    );
+    const phoneInput = element.shadowRoot.querySelector(
+      'lightning-input[data-field="phone"]'
+    );
+    phoneInput.setCustomValidity = jest.fn();
+    phoneInput.reportValidity = jest.fn();
+    phoneInput.checkValidity = () => true;
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="jobTitle"]'
+      ),
+      "Software Developer"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="qualification"]'
+      ),
+      "Bachelor's"
+    );
+    setFieldValue(
+      element.shadowRoot.querySelector(
+        'lightning-combobox[data-field="yearsOfExperience"]'
+      ),
+      "7"
+    );
+    const companyInput = element.shadowRoot.querySelector(
+      'lightning-input[data-field="company"]'
+    );
+    companyInput.setCustomValidity = jest.fn();
+    companyInput.reportValidity = jest.fn();
+    companyInput.checkValidity = () => true;
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector("footer.wizard-footer button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    expect(getPendingPaymentByGroup).toHaveBeenCalledTimes(1);
+    expect(element.shadowRoot.querySelector(".success-screen")).toBeNull();
+    expect(element.shadowRoot.querySelector(".payment-transition")).toBeNull();
+    const errMsg = element.shadowRoot.querySelector(".message.error");
+    expect(errMsg).not.toBeNull();
+    expect(errMsg.textContent).toContain(
+      "Payment checkout could not be initialized right now."
+    );
   });
 });

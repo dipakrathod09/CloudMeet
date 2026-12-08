@@ -113,6 +113,9 @@ export default class RegistrationWizard extends LightningElement {
   activePaymentLinkId = "";
   pollCount = 0;
   maxPollCount = 18;
+  _pollSessionId = 0;
+  _pollTimerId = null;
+  _statusTimerId = null;
 
   eventSearchTerm = "";
   eventFilter = "ALL";
@@ -169,11 +172,24 @@ export default class RegistrationWizard extends LightningElement {
   }
 
   disconnectedCallback() {
+    this.clearPaymentTimers();
     if (this._boundCaptchaHandler) {
       window.removeEventListener("message", this._boundCaptchaHandler);
     }
     if (this._boundNavHandler) {
       window.removeEventListener("cmnavigate", this._boundNavHandler);
+    }
+  }
+
+  clearPaymentTimers() {
+    this._pollSessionId += 1;
+    if (this._pollTimerId) {
+      clearTimeout(this._pollTimerId);
+      this._pollTimerId = null;
+    }
+    if (this._statusTimerId) {
+      clearTimeout(this._statusTimerId);
+      this._statusTimerId = null;
     }
   }
 
@@ -196,6 +212,9 @@ export default class RegistrationWizard extends LightningElement {
   }
 
   openTrackMode() {
+    this.clearPaymentTimers();
+    this.isPreparingCheckout = false;
+    this.isVerifyingPayment = false;
     this.mode = "track";
     this.lookupError = "";
     if (this.form.email && !this.lookupEmail) {
@@ -310,7 +329,8 @@ export default class RegistrationWizard extends LightningElement {
     }
   }
 
-  async checkPaymentStatus(paymentLinkId) {
+  async checkPaymentStatus(paymentLinkId, sessionId = this._pollSessionId) {
+    if (sessionId !== this._pollSessionId) return;
     this.mode = "register";
     this.isVerifyingPayment = true;
     this.activePaymentLinkId = paymentLinkId;
@@ -318,6 +338,7 @@ export default class RegistrationWizard extends LightningElement {
 
     try {
       const response = await getPaymentStatus({ paymentLinkId });
+      if (sessionId !== this._pollSessionId) return;
 
       if (response.status === "CONFIRMED") {
         this.resultStatus = "Confirmed";
@@ -345,8 +366,8 @@ export default class RegistrationWizard extends LightningElement {
         const delay = this.getPollDelayMs(this.pollCount);
         this.pollCount++;
         // eslint-disable-next-line @lwc/lwc/no-async-operation
-        setTimeout(() => {
-          this.checkPaymentStatus(paymentLinkId);
+        this._statusTimerId = setTimeout(() => {
+          this.checkPaymentStatus(paymentLinkId, sessionId);
         }, delay);
       } else if (response.status === "EXPIRED") {
         this.isVerifyingPayment = false;
@@ -366,6 +387,7 @@ export default class RegistrationWizard extends LightningElement {
         this.isComplete = true;
       }
     } catch (error) {
+      if (sessionId !== this._pollSessionId) return;
       console.error("Payment status check error:", error);
       this.isVerifyingPayment = false;
       this.message =
@@ -374,7 +396,9 @@ export default class RegistrationWizard extends LightningElement {
       this.resultStatus = "REQUEST_RECEIVED";
       this.isComplete = true;
     } finally {
-      this.pollingPaymentStatus = false;
+      if (sessionId === this._pollSessionId) {
+        this.pollingPaymentStatus = false;
+      }
     }
   }
 
@@ -1135,7 +1159,14 @@ export default class RegistrationWizard extends LightningElement {
 
   // ── Payment link polling ──────────────────────────────────────────────────
 
-  async pollForPaymentLink(email, eventId, groupKey = "", attemptCount = 0) {
+  async pollForPaymentLink(
+    email,
+    eventId,
+    groupKey = "",
+    attemptCount = 0,
+    sessionId = this._pollSessionId
+  ) {
+    if (sessionId !== this._pollSessionId) return;
     const maxAttempts = 14;
     this.isPreparingCheckout = true;
 
@@ -1145,22 +1176,34 @@ export default class RegistrationWizard extends LightningElement {
         eventId,
         groupKey
       });
+      if (sessionId !== this._pollSessionId) return;
 
       if (response.status === "PAYMENT_REQUIRED" && response.paymentUrl) {
         this.checkoutUrl = response.paymentUrl;
         window.location.assign(response.paymentUrl);
+      } else if (response.status === "FAILED") {
+        this.isPreparingCheckout = false;
+        this.message =
+          response.message ||
+          "Payment checkout could not be initialized right now. Please try again shortly.";
+        this.messageType = "error";
+        this.isSubmitting = false;
       } else if (
         response.status === "PENDING_CREATION" &&
         attemptCount < maxAttempts
       ) {
         const delay = this.getPollDelayMs(attemptCount);
-        // eslint-disable-next-line @lwc/lwc/no-async-operation
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await new Promise((resolve) => {
+          // eslint-disable-next-line @lwc/lwc/no-async-operation
+          this._pollTimerId = setTimeout(resolve, delay);
+        });
+        if (sessionId !== this._pollSessionId) return;
         await this.pollForPaymentLink(
           email,
           eventId,
           groupKey,
-          attemptCount + 1
+          attemptCount + 1,
+          sessionId
         );
       } else if (response.status === "ERROR" || attemptCount >= maxAttempts) {
         this.isPreparingCheckout = false;
@@ -1177,6 +1220,7 @@ export default class RegistrationWizard extends LightningElement {
         this.isSubmitting = false;
       }
     } catch (error) {
+      if (sessionId !== this._pollSessionId) return;
       console.error("Payment link polling error:", error);
       this.isPreparingCheckout = false;
       this.message =
@@ -1239,6 +1283,7 @@ export default class RegistrationWizard extends LightningElement {
   // ── Reset ─────────────────────────────────────────────────────────────────
 
   async resetForm() {
+    this.clearPaymentTimers();
     this.mode = "register";
     this.form = { ...this.form, eventId: "" };
     this.seatCount = 1;
