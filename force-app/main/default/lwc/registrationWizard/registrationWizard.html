@@ -216,6 +216,38 @@
             </div>
           </template>
 
+          <!-- Dedicated Payment Transition Card (prevents Step 1 / Hero flash) -->
+          <template lwc:if={isPaymentTransition}>
+            <div class="payment-transition" role="status" aria-live="polite">
+              <div class="payment-spinner-wrap">
+                <lightning-spinner
+                  alternative-text={paymentTransitionTitle}
+                  size="medium"
+                ></lightning-spinner>
+              </div>
+              <h2>{paymentTransitionTitle}</h2>
+              <p>{paymentTransitionSubtitle}</p>
+              <template lwc:if={checkoutUrl}>
+                <div class="transition-actions">
+                  <a href={checkoutUrl} class="cm-btn cm-btn-primary">
+                    Proceed to Razorpay &rarr;
+                  </a>
+                </div>
+              </template>
+              <template lwc:if={isVerifyingPayment}>
+                <div class="transition-actions">
+                  <button
+                    type="button"
+                    class="cm-btn cm-btn-secondary"
+                    onclick={handleManualStatusCheck}
+                  >
+                    Refresh Status
+                  </button>
+                </div>
+              </template>
+            </div>
+          </template>
+
           <!-- ─── STEP 1: CHOOSE EVENT ─── -->
           <template lwc:if={isStepOne}>
             <div class="step-head">

@@ -906,6 +906,42 @@ h2 {
   text-decoration: none;
 }
 
+.payment-transition {
+  text-align: center;
+  padding: 44px 24px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.payment-spinner-wrap {
+  position: relative;
+  height: 52px;
+  margin-bottom: 16px;
+}
+
+.payment-transition h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--cm-fg, #333333);
+}
+
+.payment-transition p {
+  margin: 0 auto 20px;
+  font-size: 15px;
+  color: var(--cm-muted-fg, #6b7280);
+  line-height: 1.6;
+}
+
+.transition-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.transition-actions a.cm-btn {
+  text-decoration: none;
+}
+
 .success-actions {
   display: flex;
   flex-wrap: wrap;

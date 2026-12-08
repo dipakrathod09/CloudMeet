@@ -4,6 +4,7 @@ import getOpenEvents from "@salesforce/apex/PublicRegistrationService.getOpenEve
 import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPortalConfig";
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
+import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 
 jest.mock(
@@ -369,5 +370,62 @@ describe("c-registration-wizard", () => {
         email: "rohan@example.com"
       }
     ]);
+  });
+
+  it("shows dedicated payment verification screen without Step 1 or Hero flash on callback", async () => {
+    let resolveStatus;
+    getPaymentStatus.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve;
+        })
+    );
+
+    const origReplace = window.history.replaceState;
+    window.history.replaceState = jest.fn();
+    window.history.pushState(
+      {},
+      "",
+      "/?razorpay_payment_link_id=plink_test_cb&razorpay_payment_link_status=paid"
+    );
+
+    const element = createElement("c-registration-wizard", {
+      is: RegistrationWizard
+    });
+    document.body.appendChild(element);
+    await flushMicrotasks();
+
+    expect(element.shadowRoot.querySelector(".cm-hero")).toBeNull();
+    expect(element.shadowRoot.querySelector(".wizard-footer")).toBeNull();
+    const transitionCard = element.shadowRoot.querySelector(
+      ".payment-transition"
+    );
+    expect(transitionCard).not.toBeNull();
+    expect(transitionCard.querySelector("h2").textContent).toBe(
+      "Payment Received — Issuing Your Pass"
+    );
+
+    resolveStatus({
+      status: "CONFIRMED",
+      eventName: "CloudMeet AI Summit",
+      eventDate: "Feb 15, 2027",
+      bookingReference: "BOOK-888",
+      attendees: [
+        { name: "Asha Patel", bookingReference: "BOOK-888" },
+        { name: "Rohan Mehta", bookingReference: "BOOK-889" }
+      ]
+    });
+    await flushMicrotasks();
+
+    expect(element.shadowRoot.querySelector(".payment-transition")).toBeNull();
+    expect(
+      element.shadowRoot.querySelector(".success-screen h2").textContent
+    ).toBe("Registration Confirmed!");
+    expect(
+      element.shadowRoot.querySelectorAll(".group-refs .detail-row")
+    ).toHaveLength(2);
+
+    window.history.replaceState = origReplace;
+    window.history.pushState({}, "", "/");
   });
 });
