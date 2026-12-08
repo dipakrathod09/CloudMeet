@@ -3,8 +3,6 @@ import RegistrationWizard from "c/registrationWizard";
 import getOpenEvents from "@salesforce/apex/PublicRegistrationService.getOpenEvents";
 import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPortalConfig";
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
-import createCheckoutPaymentLink from "@salesforce/apex/PublicRegistrationService.createCheckoutPaymentLink";
-import getPendingPaymentByGroup from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
@@ -29,12 +27,6 @@ jest.mock(
 
 jest.mock(
   "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup",
-  () => ({ default: jest.fn() }),
-  { virtual: true }
-);
-
-jest.mock(
-  "@salesforce/apex/PublicRegistrationService.createCheckoutPaymentLink",
   () => ({ default: jest.fn() }),
   { virtual: true }
 );
@@ -435,119 +427,5 @@ describe("c-registration-wizard", () => {
 
     window.history.replaceState = origReplace;
     window.history.pushState({}, "", "/");
-  });
-
-  it("calls createCheckoutPaymentLink directly on CHECKOUT_READY without polling", async () => {
-    const paidOnlyEvents = [
-      {
-        ...MOCK_EVENTS[1],
-        Remaining_Seats__c: 8,
-        Ticket_Price__c: 499
-      }
-    ];
-    getRegisteredEventIds.mockResolvedValue([]);
-    registerCandidate.mockResolvedValue(
-      JSON.stringify({
-        status: "CHECKOUT_READY",
-        leadId: "00Qd20000000099AAA",
-        groupKey: "CM-DIRECT-1",
-        checkoutToken: "tok_abc_123"
-      })
-    );
-    createCheckoutPaymentLink.mockResolvedValue({
-      status: "PAYMENT_REQUIRED",
-      paymentUrl: "https://rzp.io/i/direct001"
-    });
-
-    const element = createElement("c-registration-wizard", {
-      is: RegistrationWizard
-    });
-    document.body.appendChild(element);
-
-    getOpenEvents.emit(paidOnlyEvents);
-    getPortalConfig.emit({ maxGroupSize: 5, maxPerEmail: 5 });
-    await flushMicrotasks();
-
-    element.shadowRoot.querySelector("button.event-card").click();
-    await flushMicrotasks();
-    element.shadowRoot
-      .querySelector("footer.wizard-footer button.cm-btn-primary")
-      .click();
-    await flushMicrotasks();
-
-    setFieldValue(
-      element.shadowRoot.querySelector(
-        'lightning-input[data-field="firstName"]'
-      ),
-      "Asha"
-    );
-    setFieldValue(
-      element.shadowRoot.querySelector(
-        'lightning-input[data-field="lastName"]'
-      ),
-      "Patel"
-    );
-    setFieldValue(
-      element.shadowRoot.querySelector('lightning-input[data-field="email"]'),
-      "asha.direct@example.com"
-    );
-    const phoneInput = element.shadowRoot.querySelector(
-      'lightning-input[data-field="phone"]'
-    );
-    phoneInput.setCustomValidity = jest.fn();
-    phoneInput.reportValidity = jest.fn();
-    phoneInput.checkValidity = () => true;
-    await flushMicrotasks();
-
-    element.shadowRoot
-      .querySelector("footer.wizard-footer button.cm-btn-primary")
-      .click();
-    await flushMicrotasks();
-
-    setFieldValue(
-      element.shadowRoot.querySelector(
-        'lightning-combobox[data-field="jobTitle"]'
-      ),
-      "Software Developer"
-    );
-    setFieldValue(
-      element.shadowRoot.querySelector(
-        'lightning-combobox[data-field="qualification"]'
-      ),
-      "Bachelor's"
-    );
-    setFieldValue(
-      element.shadowRoot.querySelector(
-        'lightning-combobox[data-field="yearsOfExperience"]'
-      ),
-      "7"
-    );
-    const companyInput = element.shadowRoot.querySelector(
-      'lightning-input[data-field="company"]'
-    );
-    companyInput.setCustomValidity = jest.fn();
-    companyInput.reportValidity = jest.fn();
-    companyInput.checkValidity = () => true;
-    await flushMicrotasks();
-
-    element.shadowRoot
-      .querySelector("footer.wizard-footer button.cm-btn-primary")
-      .click();
-    await flushMicrotasks();
-
-    expect(registerCandidate.mock.calls[0][0].data.directCheckout).toBe(true);
-    expect(createCheckoutPaymentLink).toHaveBeenCalledWith({
-      leadId: "00Qd20000000099AAA",
-      groupKey: "CM-DIRECT-1",
-      checkoutToken: "tok_abc_123"
-    });
-    expect(getPendingPaymentByGroup).not.toHaveBeenCalled();
-
-    const fallbackLink = element.shadowRoot.querySelector(
-      ".payment-transition a"
-    );
-    expect(fallbackLink.getAttribute("href")).toBe(
-      "https://rzp.io/i/direct001"
-    );
   });
 });

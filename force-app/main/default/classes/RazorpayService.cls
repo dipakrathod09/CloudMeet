@@ -310,200 +310,6 @@ public without sharing class RazorpayService {
   }
 
   /**
-   * Synchronously creates a Razorpay payment link, persists Payment__c, updates Lead.Payment_URL__c,
-   * and sends the payment link email. Idempotent if an unexpired Pending Payment__c already exists.
-   * All callouts run BEFORE DML so this method can be called directly in an @AuraEnabled transaction.
-   */
-  public static Payment__c createAndPersistPaymentLink(
-    Id leadId,
-    Integer expiryMinutes
-  ) {
-    if (leadId == null) {
-      throw new RazorpayException('Lead ID is required.');
-    }
-
-    List<Payment__c> existingPayments = [
-      SELECT Id, Payment_URL__c, Razorpay_Payment_Link_Id__c, Status__c
-      FROM Payment__c
-      WHERE
-        Lead__c = :leadId
-        AND Status__c = 'Pending'
-        AND Payment_URL__c != NULL
-        AND Expires_At__c > :System.now()
-      WITH SYSTEM_MODE
-      ORDER BY CreatedDate DESC
-      LIMIT 1
-    ];
-    if (!existingPayments.isEmpty()) {
-      return existingPayments[0];
-    }
-
-    List<Lead> leads = [
-      SELECT
-        Id,
-        FirstName,
-        LastName,
-        Email,
-        Phone,
-        Event_Product__c,
-        Event_Product__r.Name,
-        Event_Product__r.Ticket_Price__c,
-        Group_Seat_Count__c,
-        Group_Key__c,
-        Status,
-        Is_VIP_Request__c
-      FROM Lead
-      WHERE Id = :leadId
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
-
-    if (leads.isEmpty()) {
-      throw new RazorpayException('Lead not found: ' + leadId);
-    }
-
-    Lead leadRecord = leads[0];
-
-    if (
-      leadRecord.Event_Product__r.Ticket_Price__c == null ||
-      leadRecord.Event_Product__r.Ticket_Price__c <= 0
-    ) {
-      throw new RazorpayException('Invalid ticket price for Lead: ' + leadId);
-    }
-
-    Integer resolvedExpiry = expiryMinutes != null &&
-      expiryMinutes > 0
-      ? expiryMinutes
-      : DEFAULT_EXPIRY_MINUTES;
-    Integer seatCount = (leadRecord.Group_Seat_Count__c != null &&
-      leadRecord.Group_Seat_Count__c > 1 &&
-      !leadRecord.Is_VIP_Request__c)
-      ? leadRecord.Group_Seat_Count__c.intValue()
-      : 1;
-    Decimal totalAmount =
-      leadRecord.Event_Product__r.Ticket_Price__c * seatCount;
-
-    // Perform HTTP callout BEFORE any DML in this transaction
-    PaymentLinkResponse response = createPaymentLink(
-      leadRecord,
-      leadRecord.Event_Product__r,
-      totalAmount,
-      resolvedExpiry
-    );
-
-    Payment__c payment = new Payment__c(
-      Lead__c = leadId,
-      Event_Product__c = leadRecord.Event_Product__c,
-      Amount__c = totalAmount,
-      Currency_Code__c = response.currencyCode,
-      Status__c = 'Pending',
-      Razorpay_Payment_Link_Id__c = response.id,
-      Payment_URL__c = response.short_url,
-      Expires_At__c = Datetime.newInstance(response.expire_by * 1000)
-    );
-
-    insert as system payment;
-
-    leadRecord.Payment_URL__c = response.short_url;
-    update as system leadRecord;
-
-    sendPaymentLinkEmail(
-      leadRecord,
-      leadRecord.Event_Product__r,
-      totalAmount,
-      response.short_url,
-      resolvedExpiry
-    );
-
-    return payment;
-  }
-
-  private static void sendPaymentLinkEmail(
-    Lead leadRecord,
-    Product2 eventProduct,
-    Decimal amount,
-    String paymentUrl,
-    Integer expiryMinutes
-  ) {
-    try {
-      List<OrgWideEmailAddress> owes = [
-        SELECT Id
-        FROM OrgWideEmailAddress
-        WHERE Address = 'workevoqdipak@gmail.com'
-        WITH SYSTEM_MODE
-        LIMIT 1
-      ];
-
-      String greeting = String.isBlank(leadRecord.FirstName)
-        ? 'there'
-        : leadRecord.FirstName;
-      String eventName = eventProduct != null ? eventProduct.Name : 'the event';
-      String amountLabel = amount != null
-        ? 'INR ' + amount.setScale(2).format()
-        : '';
-      Integer mins = expiryMinutes != null
-        ? expiryMinutes
-        : DEFAULT_EXPIRY_MINUTES;
-      String expiryLabel = (mins >= 60 &&
-        Math.mod(mins, 60) == 0)
-        ? (mins / 60) + ((mins / 60) == 1 ? ' hour' : ' hours')
-        : mins + ' minutes';
-
-      String subject = leadRecord.Is_VIP_Request__c
-        ? 'VIP Access Approved — Complete Payment for ' + eventName
-        : 'Complete Your Payment for ' + eventName;
-
-      String intro = leadRecord.Is_VIP_Request__c
-        ? 'Great news! Our Event Coordinator has approved your VIP request for ' +
-          eventName +
-          '.\n\n' +
-          'Please complete your payment' +
-          (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
-          ' within ' +
-          expiryLabel +
-          ' to lock in your VIP pass and receive your confirmation email:\n'
-        : 'Thank you for registering for ' +
-          eventName +
-          '!\n\n' +
-          'Your registration is currently pending payment. Please complete your payment' +
-          (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
-          ' within ' +
-          expiryLabel +
-          ' to confirm your seat:\n';
-
-      String body =
-        'Hi ' +
-        greeting +
-        ',\n\n' +
-        intro +
-        paymentUrl +
-        '\n\n' +
-        'Once payment succeeds, your seat will be confirmed immediately and we will email your booking reference.\n\n' +
-        'Warm regards,\n' +
-        'The Events Team';
-
-      Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
-      mail.setToAddresses(new List<String>{ leadRecord.Email });
-      mail.setSubject(subject);
-      mail.setPlainTextBody(body);
-
-      if (!owes.isEmpty()) {
-        mail.setOrgWideEmailAddressId(owes[0].Id);
-      }
-
-      Messaging.sendEmail(
-        new List<Messaging.SingleEmailMessage>{ mail },
-        false
-      );
-    } catch (Exception ex) {
-      System.debug(
-        LoggingLevel.ERROR,
-        'Payment link email failed: ' + ex.getMessage()
-      );
-    }
-  }
-
-  /**
    * Queueable class for async payment link creation (used by LeadHandler).
    */
   public class CreatePaymentLinkQueueable implements Queueable, Database.AllowsCallouts {
@@ -517,7 +323,85 @@ public without sharing class RazorpayService {
 
     public void execute(QueueableContext context) {
       try {
-        createAndPersistPaymentLink(leadId, expiryMinutes);
+        List<Lead> leads = [
+          SELECT
+            Id,
+            FirstName,
+            LastName,
+            Email,
+            Phone,
+            Event_Product__c,
+            Event_Product__r.Name,
+            Event_Product__r.Ticket_Price__c,
+            Group_Seat_Count__c,
+            Group_Key__c,
+            Status,
+            Is_VIP_Request__c
+          FROM Lead
+          WHERE Id = :leadId
+          WITH SYSTEM_MODE
+          LIMIT 1
+        ];
+
+        if (leads.isEmpty()) {
+          System.debug(LoggingLevel.ERROR, 'Lead not found: ' + leadId);
+          return;
+        }
+
+        Lead leadRecord = leads[0];
+
+        if (
+          leadRecord.Event_Product__r.Ticket_Price__c == null ||
+          leadRecord.Event_Product__r.Ticket_Price__c <= 0
+        ) {
+          System.debug(
+            LoggingLevel.ERROR,
+            'Invalid ticket price for Lead: ' + leadId
+          );
+          return;
+        }
+
+        Integer seatCount = (leadRecord.Group_Seat_Count__c != null &&
+          leadRecord.Group_Seat_Count__c > 1 &&
+          !leadRecord.Is_VIP_Request__c)
+          ? leadRecord.Group_Seat_Count__c.intValue()
+          : 1;
+        Decimal totalAmount =
+          leadRecord.Event_Product__r.Ticket_Price__c * seatCount;
+
+        // Create payment link
+        PaymentLinkResponse response = createPaymentLink(
+          leadRecord,
+          leadRecord.Event_Product__r,
+          totalAmount,
+          expiryMinutes
+        );
+
+        // Create Payment__c record
+        Payment__c payment = new Payment__c(
+          Lead__c = leadId,
+          Event_Product__c = leadRecord.Event_Product__c,
+          Amount__c = totalAmount,
+          Currency_Code__c = response.currencyCode,
+          Status__c = 'Pending',
+          Razorpay_Payment_Link_Id__c = response.id,
+          Payment_URL__c = response.short_url,
+          Expires_At__c = Datetime.newInstance(response.expire_by * 1000)
+        );
+
+        insert as system payment;
+
+        // Update Lead with payment URL
+        leadRecord.Payment_URL__c = response.short_url;
+        update as system leadRecord;
+
+        // Send email with payment link
+        sendPaymentLinkEmail(
+          leadRecord,
+          leadRecord.Event_Product__r,
+          totalAmount,
+          response.short_url
+        );
       } catch (Exception ex) {
         System.debug(
           LoggingLevel.ERROR,
@@ -549,6 +433,92 @@ public without sharing class RazorpayService {
             'Failed to persist payment failure record: ' + innerEx.getMessage()
           );
         }
+      }
+    }
+
+    private void sendPaymentLinkEmail(
+      Lead leadRecord,
+      Product2 eventProduct,
+      Decimal amount,
+      String paymentUrl
+    ) {
+      try {
+        List<OrgWideEmailAddress> owes = [
+          SELECT Id
+          FROM OrgWideEmailAddress
+          WHERE Address = 'workevoqdipak@gmail.com'
+          WITH SYSTEM_MODE
+          LIMIT 1
+        ];
+
+        String greeting = String.isBlank(leadRecord.FirstName)
+          ? 'there'
+          : leadRecord.FirstName;
+        String eventName = eventProduct != null
+          ? eventProduct.Name
+          : 'the event';
+        String amountLabel = amount != null
+          ? 'INR ' + amount.setScale(2).format()
+          : '';
+        Integer mins = expiryMinutes != null
+          ? expiryMinutes
+          : DEFAULT_EXPIRY_MINUTES;
+        String expiryLabel = (mins >= 60 &&
+          Math.mod(mins, 60) == 0)
+          ? (mins / 60) + ((mins / 60) == 1 ? ' hour' : ' hours')
+          : mins + ' minutes';
+
+        String subject = leadRecord.Is_VIP_Request__c
+          ? 'VIP Access Approved — Complete Payment for ' + eventName
+          : 'Complete Your Payment for ' + eventName;
+
+        String intro = leadRecord.Is_VIP_Request__c
+          ? 'Great news! Our Event Coordinator has approved your VIP request for ' +
+            eventName +
+            '.\n\n' +
+            'Please complete your payment' +
+            (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
+            ' within ' +
+            expiryLabel +
+            ' to lock in your VIP pass and receive your confirmation email:\n'
+          : 'Thank you for registering for ' +
+            eventName +
+            '!\n\n' +
+            'Your registration is currently pending payment. Please complete your payment' +
+            (String.isNotBlank(amountLabel) ? ' of ' + amountLabel : '') +
+            ' within ' +
+            expiryLabel +
+            ' to confirm your seat:\n';
+
+        String body =
+          'Hi ' +
+          greeting +
+          ',\n\n' +
+          intro +
+          paymentUrl +
+          '\n\n' +
+          'Once payment succeeds, your seat will be confirmed immediately and we will email your booking reference.\n\n' +
+          'Warm regards,\n' +
+          'The Events Team';
+
+        Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+        mail.setToAddresses(new List<String>{ leadRecord.Email });
+        mail.setSubject(subject);
+        mail.setPlainTextBody(body);
+
+        if (!owes.isEmpty()) {
+          mail.setOrgWideEmailAddressId(owes[0].Id);
+        }
+
+        Messaging.sendEmail(
+          new List<Messaging.SingleEmailMessage>{ mail },
+          false
+        );
+      } catch (Exception ex) {
+        System.debug(
+          LoggingLevel.ERROR,
+          'Payment link email failed: ' + ex.getMessage()
+        );
       }
     }
   }

@@ -5,7 +5,6 @@ import getPortalConfig from "@salesforce/apex/PublicRegistrationService.getPorta
 import registerCandidate from "@salesforce/apex/EventController.registerCandidate";
 import getRegisteredEventIds from "@salesforce/apex/PublicRegistrationService.getRegisteredEventIds";
 import getPendingPaymentByGroup from "@salesforce/apex/PublicRegistrationService.getPendingPaymentByGroup";
-import createCheckoutPaymentLink from "@salesforce/apex/PublicRegistrationService.createCheckoutPaymentLink";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 import { refreshApex } from "@salesforce/apex";
@@ -1005,7 +1004,6 @@ export default class RegistrationWizard extends LightningElement {
       data.email = data.email.toLowerCase();
       data.groupKey = this.activeGroupKey;
       data.seatCount = String(this.effectiveSeatCount);
-      data.directCheckout = true;
       if (this.additionalAttendees.length > 0) {
         data.additionalAttendees = this.additionalAttendees.map((g) => ({
           firstName: (g.firstName || "").trim(),
@@ -1064,44 +1062,6 @@ export default class RegistrationWizard extends LightningElement {
           data.email,
           data.eventId,
           this.activeGroupKey
-        );
-        return;
-      }
-
-      if (
-        paymentResponse &&
-        paymentResponse.status === "CHECKOUT_READY" &&
-        paymentResponse.leadId &&
-        paymentResponse.checkoutToken
-      ) {
-        this.isPreparingCheckout = true;
-        const resolvedGroupKey =
-          paymentResponse.groupKey || this.activeGroupKey;
-        try {
-          const checkoutRes = await createCheckoutPaymentLink({
-            leadId: paymentResponse.leadId,
-            groupKey: resolvedGroupKey,
-            checkoutToken: paymentResponse.checkoutToken
-          });
-          if (
-            checkoutRes &&
-            checkoutRes.status === "PAYMENT_REQUIRED" &&
-            checkoutRes.paymentUrl
-          ) {
-            this.checkoutUrl = checkoutRes.paymentUrl;
-            window.location.assign(this.checkoutUrl);
-            return;
-          }
-        } catch (checkoutErr) {
-          console.error(
-            "Direct checkout link creation failed, falling back to poll:",
-            checkoutErr
-          );
-        }
-        await this.pollForPaymentLink(
-          data.email,
-          data.eventId,
-          resolvedGroupKey
         );
         return;
       }

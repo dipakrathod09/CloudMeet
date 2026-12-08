@@ -663,120 +663,6 @@ public without sharing class PublicRegistrationService {
     }
   }
 
-  /**
-   * Computes a server-side HMAC checkout token authorizing immediate synchronous
-   * payment link creation after CAPTCHA-verified Lead insertion.
-   */
-  public static String signCheckoutToken(Id leadId, String groupKey) {
-    if (leadId == null || String.isBlank(groupKey)) {
-      return null;
-    }
-    String secret = getCheckoutTokenSecret();
-    Blob mac = Crypto.generateMac(
-      'hmacSHA256',
-      Blob.valueOf(String.valueOf(leadId) + '|' + groupKey.trim()),
-      Blob.valueOf(secret)
-    );
-    return EncodingUtil.convertToHex(mac);
-  }
-
-  public static Boolean verifyCheckoutToken(
-    Id leadId,
-    String groupKey,
-    String token
-  ) {
-    if (leadId == null || String.isBlank(groupKey) || String.isBlank(token)) {
-      return false;
-    }
-    String expected = signCheckoutToken(leadId, groupKey);
-    return String.isNotBlank(expected) &&
-      expected.equalsIgnoreCase(token.trim());
-  }
-
-  private static String getCheckoutTokenSecret() {
-    List<Razorpay_Settings__mdt> cfg = [
-      SELECT Web__c
-      FROM Razorpay_Settings__mdt
-      WHERE DeveloperName = 'Default'
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
-    if (!cfg.isEmpty() && String.isNotBlank(cfg[0].Web__c)) {
-      return cfg[0].Web__c;
-    }
-    if (Test.isRunningTest()) {
-      return 'cloudmeet-test-checkout-key';
-    }
-    throw new AuraHandledException('Checkout configuration missing.');
-  }
-
-  /**
-   * Creates a Razorpay payment link synchronously in a callout-clean @AuraEnabled
-   * transaction (zero Platform Event cold-start). Falls back cleanly to Payment_Link_Request__e
-   * if the synchronous callout fails for any reason.
-   */
-  @AuraEnabled
-  public static Map<String, Object> createCheckoutPaymentLink(
-    String leadId,
-    String groupKey,
-    String checkoutToken
-  ) {
-    if (
-      String.isBlank(leadId) ||
-      String.isBlank(groupKey) ||
-      String.isBlank(checkoutToken)
-    ) {
-      throw new AuraHandledException('Invalid checkout parameters.');
-    }
-
-    Id parsedLeadId;
-    try {
-      parsedLeadId = Id.valueOf(leadId.trim());
-    } catch (Exception ex) {
-      throw new AuraHandledException('Invalid Lead identifier.');
-    }
-
-    String cleanGroupKey = groupKey.trim();
-    if (!verifyCheckoutToken(parsedLeadId, cleanGroupKey, checkoutToken)) {
-      throw new AuraHandledException('Invalid checkout authorization token.');
-    }
-
-    List<Lead> leads = [
-      SELECT Id, Status, Payment_URL__c
-      FROM Lead
-      WHERE
-        Id = :parsedLeadId
-        AND Group_Key__c = :cleanGroupKey
-        AND Status = 'Pending Payment'
-        AND IsConverted = FALSE
-      WITH SYSTEM_MODE
-      LIMIT 1
-    ];
-    if (leads.isEmpty()) {
-      return new Map<String, Object>{ 'status' => 'NOT_FOUND' };
-    }
-
-    try {
-      Payment__c payment = RazorpayService.createAndPersistPaymentLink(
-        parsedLeadId,
-        60
-      );
-      return new Map<String, Object>{
-        'status' => 'PAYMENT_REQUIRED',
-        'paymentUrl' => payment.Payment_URL__c,
-        'paymentLinkId' => payment.Razorpay_Payment_Link_Id__c
-      };
-    } catch (Exception ex) {
-      System.debug(
-        LoggingLevel.WARN,
-        'Synchronous checkout payment link failed, falling back to Platform Event: ' +
-        ex.getMessage()
-      );
-      LeadHandler.publishPaymentLinkRequest(parsedLeadId, 60);
-      return new Map<String, Object>{ 'status' => 'PENDING_CREATION' };
-    }
-  }
-
   // ==========================================
   // 3. PROCESS PUBLIC REGISTRATION
   // ==========================================
@@ -1049,21 +935,11 @@ public without sharing class PublicRegistrationService {
             selectedProduct.Name
         );
 
-        Boolean directCheckout = 'true'
-          .equalsIgnoreCase(getText(data, 'directCheckout'));
-
-        if (directCheckout) {
-          LeadHandler.skipPendingPaymentEvent = true;
-        }
-        try {
-          Database.insert(
-            primaryLead,
-            allowDuplicateDmlOptions(),
-            AccessLevel.SYSTEM_MODE
-          );
-        } finally {
-          LeadHandler.skipPendingPaymentEvent = false;
-        }
+        Database.insert(
+          primaryLead,
+          allowDuplicateDmlOptions(),
+          AccessLevel.SYSTEM_MODE
+        );
 
         if (attendees.size() > 1) {
           List<Lead> coLeads = new List<Lead>();
@@ -1107,18 +983,7 @@ public without sharing class PublicRegistrationService {
           );
         }
 
-        if (directCheckout) {
-          return JSON.serialize(
-            new Map<String, Object>{
-              'status' => 'CHECKOUT_READY',
-              'leadId' => String.valueOf(primaryLead.Id),
-              'groupKey' => groupKey,
-              'checkoutToken' => signCheckoutToken(primaryLead.Id, groupKey)
-            }
-          );
-        }
-
-        // Legacy callers poll for async Platform Event link creation
+        // Return REQUEST_RECEIVED - LWC will poll for payment URL
         return 'REQUEST_RECEIVED';
       }
 

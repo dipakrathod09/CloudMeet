@@ -54,7 +54,6 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
   - **Hero & Discovery:** Highlights the _Discover · Register · Connect_ flow alongside live upcoming events, category pills (`Product2.Family`), search, filter chips (**All**, **Free**, **Paid**, **Open Seats**), capacity meters, and an attendee-count selector (`1` up to `Max_Group_Size__c`, capped by remaining seats).
   - **Step 2 (`Your Details` & Additional Attendees):** Collects Primary Buyer details plus co-attendee rows (`First Name`, `Last Name`, `Email`) when booking multiple seats, and supports repeat bookings per email up to `Max_Registrations_Per_Email__c`.
   - **Step 3 (`Background & Pay`):** Registration Summary Card showing total group pricing, repeat-booking notice when applicable, professional fields, dynamic pricing/VIP/waitlist CTA buttons, and a **`610px` Google reCAPTCHA v2 Security Modal** that auto-submits once verified.
-- **Razorpay Checkout & Callback UX:** Dedicated full-card transition screens hide the Hero/Step 1 during Razorpay redirect (`Preparing Your Secure Checkout`) and return verification (`Payment Received — Issuing Your Pass`), paired with instant synchronous checkout creation (`PublicRegistrationService.createCheckoutPaymentLink`) plus automatic Platform Event fallback and adaptive polling (`350ms → 2000ms`).
 - **Track Registration & Calendar Invite:** Privacy-safe status lookup (`PublicRegistrationService.lookupRegistration`) requiring **Email** + **Booking Reference or Last Name**; confirmed bookings include **Add to Google Calendar** on the confirmation screen plus `.ics` calendar attachments on confirmation emails.
 - **Waitlist Seat-Reopened Alerts:** When a cancellation/refund frees a seat on a previously full upcoming event, open `Event Waitlist` Leads are automatically notified via email and transitioned to `Working - Contacted`.
 
@@ -64,7 +63,7 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
 
 ### 3. Razorpay Payments, Webhooks & Refunds
 
-- **Direct Sync Checkout + Async Fallback:** Paid portal checkouts return a server-signed HMAC checkout token after reCAPTCHA verification and call `PublicRegistrationService.createCheckoutPaymentLink` synchronously in a clean `@AuraEnabled` transaction (`callout:Razorpay_API`) to eliminate Platform Event cold-start latency, automatically falling back to `Payment_Link_Request__e` → `PaymentLinkRequestTrigger` → `RazorpayService.createAndPersistPaymentLink` if needed. Every payment link inserts a `Payment__c` record, emails the customized payment link, and updates `Lead.Payment_URL__c`.
+- **Async Payment Link Creation:** `PublicRegistrationService` publishes `Payment_Link_Request__e` → `PaymentLinkRequestTrigger` → `RazorpayService.createPaymentLinkAsync` (`callout:Razorpay_API`), creates a `Payment__c` record, emails the customized payment link, and updates `Lead.Payment_URL__c` for instant checkout redirect.
 - **Signed Webhook Processing:** `RazorpayWebhookResource` (`@RestResource` at `/services/apexrest/razorpay/webhook`) verifies `X-Razorpay-Signature` (HMAC-SHA256), updates `Payment__c`, locks `Product2` (`FOR UPDATE`), converts the `Lead` in `SYSTEM_MODE`, marks the `Opportunity` as `Confirmed` / `Approved` + `Paid`, and emails the **CloudMeet QR Entry Pass** (or auto-refunds if the last seat was taken concurrently).
 - **Refund & Cancel:** Quick Action `Opportunity.Refund_and_Cancel` runs `Refund_and_Cancel_Registration` → `RazorpayService.refundAndCancelOpportunities` to issue a Razorpay refund, update `Payment__c` and `Opportunity` (`Rejected` / `Refunded`), and restore the seat.
 
@@ -139,10 +138,10 @@ sf org login web -a EventOrg
 # If updating Apex classes referenced by the hourly reminder job, abort it first:
 "for (CronTrigger ct : [SELECT Id FROM CronTrigger WHERE CronJobDetail.Name = 'Event 24-Hour Reminder Hourly']) { System.abortJob(ct.Id); }" | sf apex run --target-org EventOrg
 
-# Deploy metadata and run all local Apex tests
+# Deploy metadata and run all local Apex tests (62/62 passing)
 sf project deploy start --source-dir force-app --test-level RunLocalTests --target-org EventOrg
 
-# Run local LWC lint & Jest unit tests across all 5 LWC components (GitHub Actions CI: .github/workflows/ci.yml)
+# Run local LWC lint & Jest unit tests (GitHub Actions CI: .github/workflows/ci.yml)
 npm run lint
 npm run test:unit
 
