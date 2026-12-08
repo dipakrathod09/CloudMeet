@@ -728,9 +728,8 @@ public without sharing class RazorpayService {
           mail.setOrgWideEmailAddressId(owes[0].Id);
         }
 
-        Messaging.sendEmail(
-          new List<Messaging.SingleEmailMessage>{ mail },
-          false
+        PublicRegistrationService.dispatchEmails(
+          new List<Messaging.SingleEmailMessage>{ mail }
         );
       } catch (Exception ex) {
         System.debug(

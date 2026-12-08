@@ -528,17 +528,7 @@ public without sharing class OpportunityHandler {
 
     if (!mails.isEmpty()) {
       try {
-        Messaging.SendEmailResult[] results = Messaging.sendEmail(mails, false);
-        for (Messaging.SendEmailResult res : results) {
-          if (!res.isSuccess()) {
-            for (Messaging.SendEmailError err : res.getErrors()) {
-              System.debug(
-                LoggingLevel.ERROR,
-                'VIP outcome email error: ' + err.getMessage()
-              );
-            }
-          }
-        }
+        PublicRegistrationService.dispatchEmails(mails);
       } catch (Exception ex) {
         System.debug(
           LoggingLevel.ERROR,

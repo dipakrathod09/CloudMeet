@@ -24,4 +24,8 @@
       xsi:type="xsd:string"
     >https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events</value>
     </values>
+    <values>
+        <field>Use_Flow_Email_Relay__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
 </CustomMetadata>

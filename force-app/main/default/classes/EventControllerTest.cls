@@ -1500,4 +1500,54 @@ private class EventControllerTest {
     }
     System.assertEquals(true, mismatchThrown);
   }
+
+  @IsTest
+  static void testDispatchEmailsFlowRelayAndFallback() {
+    System.assertEquals(
+      0,
+      PublicRegistrationService.dispatchEmails(null).size()
+    );
+
+    Messaging.SingleEmailMessage plainMail = new Messaging.SingleEmailMessage();
+    plainMail.setToAddresses(new List<String>{ 'plain.test@example.com' });
+    plainMail.setSubject('Plain Flow Test');
+    plainMail.setPlainTextBody('Line 1\nLine 2');
+
+    Messaging.SingleEmailMessage htmlMail = new Messaging.SingleEmailMessage();
+    htmlMail.setToAddresses(new List<String>{ 'html.test@example.com' });
+    htmlMail.setSubject('HTML Flow Test');
+    htmlMail.setHtmlBody('<p>Confirmed</p>');
+
+    Messaging.SingleEmailMessage missingAddrMail = new Messaging.SingleEmailMessage();
+    missingAddrMail.setSubject('Invalid');
+
+    PublicRegistrationService.useFlowEmailRelayOverride = true;
+    List<Boolean> outcomes;
+    Integer apexEmailCalls;
+    try {
+      Test.startTest();
+      outcomes = PublicRegistrationService.dispatchEmails(
+        new List<Messaging.SingleEmailMessage>{
+          plainMail,
+          htmlMail,
+          missingAddrMail
+        }
+      );
+      apexEmailCalls = Limits.getEmailInvocations();
+      Test.getEventBus().deliver();
+      Test.stopTest();
+    } finally {
+      PublicRegistrationService.useFlowEmailRelayOverride = null;
+    }
+
+    System.assertEquals(3, outcomes.size());
+    System.assertEquals(true, outcomes[0]);
+    System.assertEquals(true, outcomes[1]);
+    System.assertEquals(false, outcomes[2]);
+    System.assertEquals(
+      0,
+      apexEmailCalls,
+      'Flow relay must publish CloudMeet_Email__e instead of consuming Apex SingleEmail invocations.'
+    );
+  }
 }

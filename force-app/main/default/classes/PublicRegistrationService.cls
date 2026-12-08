@@ -13,12 +13,15 @@ public without sharing class PublicRegistrationService {
   private static final Integer DEFAULT_DISCOVERY_WINDOW_MONTHS = 4;
   private static final Integer DEFAULT_MAX_GROUP_SIZE = 5;
   private static final Integer DEFAULT_MAX_REGISTRATIONS_PER_EMAIL = 5;
+  private static final String DEFAULT_SENDER_EMAIL = 'workevoqdipak@gmail.com';
   @TestVisible
   private static Integer discoveryWindowMonthsOverride;
   @TestVisible
   private static Integer maxGroupSizeOverride;
   @TestVisible
   private static Integer maxRegistrationsPerEmailOverride;
+  @TestVisible
+  private static Boolean useFlowEmailRelayOverride;
   private static final Set<String> ACTIVE_BOOKING_STAGES = new Set<String>{
     CONFIRMED_STAGE,
     PENDING_STAGE,
@@ -209,6 +212,95 @@ public without sharing class PublicRegistrationService {
       return cfg.Portal_Base_URL__c.trim();
     }
     return '';
+  }
+
+  public static Boolean isFlowEmailRelayEnabled() {
+    if (useFlowEmailRelayOverride != null) {
+      return useFlowEmailRelayOverride;
+    }
+    if (Test.isRunningTest()) {
+      return false;
+    }
+    Event_Settings__mdt cfg = Event_Settings__mdt.getInstance('Default');
+    return cfg != null && cfg.Use_Flow_Email_Relay__c == true;
+  }
+
+  /**
+   * Dispatches outbound emails through CloudMeet_Email__e -> Send_CloudMeet_Email Flow
+   * (DailyWorkflowEmails pool) when enabled, or falls back to Apex Messaging.sendEmail.
+   */
+  public static List<Boolean> dispatchEmails(
+    List<Messaging.SingleEmailMessage> mails
+  ) {
+    List<Boolean> outcomes = new List<Boolean>();
+    if (mails == null || mails.isEmpty()) {
+      return outcomes;
+    }
+    if (!isFlowEmailRelayEnabled()) {
+      Messaging.SendEmailResult[] results = Messaging.sendEmail(mails, false);
+      for (Messaging.SendEmailResult res : results) {
+        if (!res.isSuccess()) {
+          for (Messaging.SendEmailError err : res.getErrors()) {
+            System.debug(
+              LoggingLevel.ERROR,
+              'Email error: ' + err.getMessage()
+            );
+          }
+        }
+        outcomes.add(res.isSuccess());
+      }
+      return outcomes;
+    }
+
+    // Flow emailSimple runs without attachments so deliveries count against DailyWorkflowEmails.
+    List<CloudMeet_Email__e> events = new List<CloudMeet_Email__e>();
+    List<Integer> eventToMailIndex = new List<Integer>();
+    for (Integer i = 0; i < mails.size(); i++) {
+      outcomes.add(false);
+      Messaging.SingleEmailMessage mail = mails[i];
+      if (
+        mail == null ||
+        mail.getToAddresses() == null ||
+        mail.getToAddresses().isEmpty()
+      ) {
+        continue;
+      }
+      String toAddr = String.join(mail.getToAddresses(), ',').left(255);
+      String body = String.isNotBlank(mail.getHtmlBody())
+        ? mail.getHtmlBody()
+        : (String.isNotBlank(mail.getPlainTextBody())
+            ? mail.getPlainTextBody().escapeHtml4().replace('\n', '<br/>')
+            : '');
+      events.add(
+        new CloudMeet_Email__e(
+          ToAddress__c = toAddr,
+          SenderAddress__c = DEFAULT_SENDER_EMAIL,
+          Subject__c = String.isNotBlank(mail.getSubject())
+            ? mail.getSubject().left(255)
+            : '(No Subject)',
+          Body__c = body.left(131072)
+        )
+      );
+      eventToMailIndex.add(i);
+    }
+
+    if (!events.isEmpty()) {
+      List<Database.SaveResult> publishResults = EventBus.publish(events);
+      for (Integer j = 0; j < publishResults.size(); j++) {
+        Database.SaveResult sr = publishResults[j];
+        if (sr.isSuccess()) {
+          outcomes[eventToMailIndex[j]] = true;
+        } else {
+          for (Database.Error err : sr.getErrors()) {
+            System.debug(
+              LoggingLevel.ERROR,
+              'Flow email publish error: ' + err.getMessage()
+            );
+          }
+        }
+      }
+    }
+    return outcomes;
   }
 
   public static Integer getMaxGroupSize() {
@@ -1032,10 +1124,7 @@ public without sharing class PublicRegistrationService {
       if (!owes.isEmpty()) {
         mail.setOrgWideEmailAddressId(owes[0].Id);
       }
-      Messaging.sendEmail(
-        new List<Messaging.SingleEmailMessage>{ mail },
-        false
-      );
+      dispatchEmails(new List<Messaging.SingleEmailMessage>{ mail });
     } catch (Exception ex) {
       System.debug(
         LoggingLevel.ERROR,
@@ -1837,17 +1926,7 @@ public without sharing class PublicRegistrationService {
       }
 
       if (!mails.isEmpty()) {
-        Messaging.SendEmailResult[] results = Messaging.sendEmail(mails, false);
-        for (Messaging.SendEmailResult res : results) {
-          if (!res.isSuccess()) {
-            for (Messaging.SendEmailError err : res.getErrors()) {
-              System.debug(
-                LoggingLevel.ERROR,
-                'Confirmation email error: ' + err.getMessage()
-              );
-            }
-          }
-        }
+        dispatchEmails(mails);
       }
     } catch (Exception ex) {
       System.debug(
@@ -1973,21 +2052,7 @@ public without sharing class PublicRegistrationService {
         oweaId
       );
 
-      Messaging.SendEmailResult[] results = Messaging.sendEmail(
-        new List<Messaging.SingleEmailMessage>{ mail },
-        false
-      );
-
-      for (Messaging.SendEmailResult res : results) {
-        if (!res.isSuccess()) {
-          for (Messaging.SendEmailError err : res.getErrors()) {
-            System.debug(
-              LoggingLevel.ERROR,
-              'Confirmation email error: ' + err.getMessage()
-            );
-          }
-        }
-      }
+      dispatchEmails(new List<Messaging.SingleEmailMessage>{ mail });
     } catch (Exception ex) {
       System.debug(
         LoggingLevel.ERROR,
@@ -2238,17 +2303,7 @@ public without sharing class PublicRegistrationService {
       }
 
       if (!mails.isEmpty()) {
-        Messaging.SendEmailResult[] results = Messaging.sendEmail(mails, false);
-        for (Messaging.SendEmailResult res : results) {
-          if (!res.isSuccess()) {
-            for (Messaging.SendEmailError err : res.getErrors()) {
-              System.debug(
-                LoggingLevel.ERROR,
-                'Waitlist alert email error: ' + err.getMessage()
-              );
-            }
-          }
-        }
+        dispatchEmails(mails);
         logSaveErrors(
           'Waitlist lead status update',
           Database.update(leadsToUpdate, false, AccessLevel.SYSTEM_MODE)
