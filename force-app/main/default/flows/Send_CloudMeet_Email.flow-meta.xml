@@ -56,7 +56,7 @@
         <connector>
             <targetReference>Send_Simple_Email</targetReference>
         </connector>
-        <flowRunAsUser>TriggeringUser</flowRunAsUser>
+        <flowRunAsUser>DefaultWorkflowUser</flowRunAsUser>
         <object>CloudMeet_Email__e</object>
         <triggerType>PlatformEvent</triggerType>
     </start>
