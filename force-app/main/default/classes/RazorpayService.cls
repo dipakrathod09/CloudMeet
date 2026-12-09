@@ -754,13 +754,14 @@ public without sharing class RazorpayService {
     private Decimal amount;
     private Id paymentRecordId;
     private Boolean markFullRefund;
+    private List<Id> refundedOppIds;
 
     public RefundPaymentQueueable(
       String razorpayPaymentId,
       Decimal amount,
       Id paymentRecordId
     ) {
-      this(razorpayPaymentId, amount, paymentRecordId, true);
+      this(razorpayPaymentId, amount, paymentRecordId, true, null);
     }
 
     public RefundPaymentQueueable(
@@ -769,10 +770,21 @@ public without sharing class RazorpayService {
       Id paymentRecordId,
       Boolean markFullRefund
     ) {
+      this(razorpayPaymentId, amount, paymentRecordId, markFullRefund, null);
+    }
+
+    public RefundPaymentQueueable(
+      String razorpayPaymentId,
+      Decimal amount,
+      Id paymentRecordId,
+      Boolean markFullRefund,
+      List<Id> refundedOppIds
+    ) {
       this.razorpayPaymentId = razorpayPaymentId;
       this.amount = amount;
       this.paymentRecordId = paymentRecordId;
       this.markFullRefund = markFullRefund != false;
+      this.refundedOppIds = refundedOppIds;
     }
 
     public void execute(QueueableContext context) {
@@ -789,6 +801,10 @@ public without sharing class RazorpayService {
                 : 'Partial refund (' + amount + '): ') + response.id
           );
           update as system payment;
+        }
+
+        if (refundedOppIds != null && !refundedOppIds.isEmpty()) {
+          sendManualRefundEmails(refundedOppIds, response.id, amount);
         }
       } catch (Exception ex) {
         System.debug(
@@ -885,6 +901,7 @@ public without sharing class RazorpayService {
     List<Opportunity> oppsToUpdate = new List<Opportunity>();
     Map<Id, Decimal> refundTotalByPaymentId = new Map<Id, Decimal>();
     Map<Id, String> rzpPayIdByPaymentId = new Map<Id, String>();
+    Map<Id, List<Id>> oppIdsByPaymentId = new Map<Id, List<Id>>();
     List<Opportunity> standaloneRefundOpps = new List<Opportunity>();
 
     for (Opportunity opp : opps) {
@@ -919,6 +936,10 @@ public without sharing class RazorpayService {
             runningTotal + (seatRefund != null ? seatRefund : 0)
           );
           rzpPayIdByPaymentId.put(pay.Id, razorpayPayId);
+          if (!oppIdsByPaymentId.containsKey(pay.Id)) {
+            oppIdsByPaymentId.put(pay.Id, new List<Id>());
+          }
+          oppIdsByPaymentId.get(pay.Id).add(opp.Id);
         } else {
           standaloneRefundOpps.add(opp);
         }
@@ -958,7 +979,8 @@ public without sharing class RazorpayService {
           rzpPayIdByPaymentId.get(payId),
           cappedRefund,
           pay.Id,
-          isFullRefund
+          isFullRefund,
+          oppIdsByPaymentId.get(payId)
         )
       );
     }
@@ -969,7 +991,8 @@ public without sharing class RazorpayService {
           orphanOpp.Razorpay_Payment_Id__c,
           orphanOpp.Amount,
           null,
-          true
+          true,
+          new List<Id>{ orphanOpp.Id }
         )
       );
     }
@@ -979,6 +1002,92 @@ public without sharing class RazorpayService {
     }
     if (!oppsToUpdate.isEmpty()) {
       update as system oppsToUpdate;
+    }
+  }
+
+  private static void sendManualRefundEmails(
+    List<Id> oppIds,
+    String refundId,
+    Decimal fallbackAmount
+  ) {
+    try {
+      List<OrgWideEmailAddress> owes = [
+        SELECT Id
+        FROM OrgWideEmailAddress
+        WHERE Address = 'workevoqdipak@gmail.com'
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ];
+      Id oweaId = owes.isEmpty() ? null : owes[0].Id;
+
+      List<Messaging.SingleEmailMessage> mails = new List<Messaging.SingleEmailMessage>();
+      for (Opportunity opp : [
+        SELECT
+          Booking_Reference__c,
+          Amount,
+          Attendee__r.FirstName,
+          Attendee__r.Email,
+          Event_Product__r.Name
+        FROM Opportunity
+        WHERE Id IN :oppIds
+        WITH SYSTEM_MODE
+      ]) {
+        if (String.isBlank(opp.Attendee__r?.Email)) {
+          continue;
+        }
+        String greeting = String.isBlank(opp.Attendee__r.FirstName)
+          ? 'there'
+          : opp.Attendee__r.FirstName;
+        String eventName = String.isNotBlank(opp.Event_Product__r?.Name)
+          ? opp.Event_Product__r.Name
+          : 'the event';
+        String bookingRef = String.isNotBlank(opp.Booking_Reference__c)
+          ? opp.Booking_Reference__c
+          : String.valueOf(opp.Id);
+        Decimal amt = (opp.Amount != null &&
+          opp.Amount > 0)
+          ? opp.Amount
+          : fallbackAmount;
+        String amtLabel = amt != null ? 'INR ' + amt.setScale(2).format() : '';
+
+        String body =
+          'Hi ' +
+          greeting +
+          ',\n\n' +
+          'Your registration for ' +
+          eventName +
+          ' (Reference: ' +
+          bookingRef +
+          ') has been cancelled and your refund' +
+          (String.isNotBlank(amtLabel) ? ' of ' + amtLabel : '') +
+          ' has been processed.\n\n' +
+          (String.isNotBlank(refundId)
+            ? 'Razorpay Refund ID: ' + refundId + '\n'
+            : '') +
+          'The refunded amount will reflect in your original payment method within 5-7 business days.\n\n' +
+          'Warm regards,\n' +
+          'The Events Team';
+
+        Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+        mail.setToAddresses(new List<String>{ opp.Attendee__r.Email });
+        mail.setSubject(
+          'Refund Processed — ' + eventName + ' (' + bookingRef + ')'
+        );
+        mail.setPlainTextBody(body);
+        if (oweaId != null) {
+          mail.setOrgWideEmailAddressId(oweaId);
+        }
+        mails.add(mail);
+      }
+
+      if (!mails.isEmpty()) {
+        PublicRegistrationService.dispatchEmails(mails);
+      }
+    } catch (Exception ex) {
+      System.debug(
+        LoggingLevel.ERROR,
+        'Manual refund email failed: ' + ex.getMessage()
+      );
     }
   }
 }

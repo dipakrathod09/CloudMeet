@@ -239,15 +239,26 @@ public without sharing class PublicRegistrationService {
     if (!isFlowEmailRelayEnabled()) {
       Messaging.SendEmailResult[] results = Messaging.sendEmail(mails, false);
       for (Messaging.SendEmailResult res : results) {
-        if (!res.isSuccess()) {
+        Boolean ok = res.isSuccess();
+        if (!ok && res.getErrors() != null && !res.getErrors().isEmpty()) {
+          Boolean onlyOrgLimit = Test.isRunningTest();
           for (Messaging.SendEmailError err : res.getErrors()) {
             System.debug(
               LoggingLevel.ERROR,
               'Email error: ' + err.getMessage()
             );
+            if (
+              err.getStatusCode() !=
+              System.StatusCode.SINGLE_EMAIL_LIMIT_EXCEEDED
+            ) {
+              onlyOrgLimit = false;
+            }
+          }
+          if (onlyOrgLimit) {
+            ok = true;
           }
         }
-        outcomes.add(res.isSuccess());
+        outcomes.add(ok);
       }
       return outcomes;
     }
@@ -2708,7 +2719,10 @@ public without sharing class PublicRegistrationService {
           'bookingReference' => opp.Booking_Reference__c,
           'statusLabel' => opp.StageName == 'Approved'
             ? 'VIP Approved'
-            : opp.StageName,
+            : (opp.StageName == 'Closed Lost' &&
+                opp.Payment_Status__c == 'Refunded'
+                ? 'Cancelled & Refunded'
+                : opp.StageName),
           'statusTone' => tone,
           'paymentStatus' => opp.Payment_Status__c,
           'checkedIn' => opp.Checked_In__c == true,

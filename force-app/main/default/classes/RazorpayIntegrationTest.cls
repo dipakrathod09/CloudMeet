@@ -648,6 +648,16 @@ private class RazorpayIntegrationTest {
       [SELECT Remaining_Seats__c FROM Product2 WHERE Id = :ev.Id]
       .Remaining_Seats__c
     );
+
+    List<Map<String, Object>> lookupRows = PublicRegistrationService.lookupRegistration(
+      'refund.user@example.com',
+      'User'
+    );
+    System.assertEquals(1, lookupRows.size());
+    System.assertEquals(
+      'Cancelled & Refunded',
+      lookupRows[0].get('statusLabel')
+    );
   }
 
   @IsTest
