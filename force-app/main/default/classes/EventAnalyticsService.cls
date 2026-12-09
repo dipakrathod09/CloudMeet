@@ -78,6 +78,26 @@ public with sharing class EventAnalyticsService {
       }
     }
 
+    // Include partial group refunds where parent Payment__c remains 'Paid'
+    Decimal partialRefundTotal = 0;
+    for (AggregateResult ar : [
+      SELECT SUM(Amount) amt
+      FROM Opportunity
+      WHERE
+        Payment_Status__c = 'Refunded'
+        AND StageName = 'Closed Lost'
+        AND Group_Payment__c != NULL
+        AND Group_Payment__r.Status__c = 'Paid'
+      WITH USER_MODE
+    ]) {
+      Decimal amt = (Decimal) ar.get('amt');
+      if (amt != null) {
+        partialRefundTotal += amt;
+      }
+    }
+    data.totalRefunded += partialRefundTotal;
+    data.totalRevenue = Math.max(0, data.totalRevenue - partialRefundTotal);
+
     // 2. Confirmed & Checked-In Opportunities per Event (AggregateResult avoids 2,000-row cap)
     Map<Id, Integer> confirmedByEvent = new Map<Id, Integer>();
     Map<Id, Integer> checkedInByEvent = new Map<Id, Integer>();
