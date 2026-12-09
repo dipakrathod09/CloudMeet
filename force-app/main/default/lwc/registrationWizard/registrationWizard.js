@@ -106,8 +106,6 @@ export default class RegistrationWizard extends LightningElement {
   showNoEventWarning = false;
   showCaptchaModal = false;
   captchaToken = "";
-  recaptchaIframeUrl = "/eventsvforcesite/apex/RecaptchaWidget";
-  razorpayIframeUrl = "/eventsvforcesite/apex/RazorpayCheckout";
   showCheckoutOverlay = false;
   checkoutFrameReady = false;
   pendingOrderContext = null;
@@ -339,8 +337,19 @@ export default class RegistrationWizard extends LightningElement {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  get vfBasePath() {
+    return window.location.pathname.startsWith("/events")
+      ? "/eventsvforcesite/apex"
+      : "/apex";
+  }
+  get recaptchaIframeUrl() {
+    return `${this.vfBasePath}/RecaptchaWidget`;
+  }
+  get razorpayIframeUrl() {
+    return `${this.vfBasePath}/RazorpayCheckout`;
+  }
   get showRecaptcha() {
-    return this.isGuestUser;
+    return true;
   }
 
   handleCaptchaMessage(event) {

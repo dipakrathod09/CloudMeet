@@ -65,18 +65,43 @@ public with sharing class EventController {
       return PublicRegistrationService.register(data);
     }
 
+    // Verify reCAPTCHA BEFORE setting Savepoint (callouts cannot follow Savepoint)
+    if (!RecaptchaService.verifyToken(getText(data, 'captchaToken'))) {
+      return 'CAPTCHA_FAILED';
+    }
+
+    Id productId = Id.valueOf(getText(data, 'eventId'));
+    Id eventRtId = PublicRegistrationService.getEventProductRecordTypeId();
+    Datetime nowTime = System.now();
+    Datetime endTime = nowTime.addMonths(
+      PublicRegistrationService.getDiscoveryWindowMonths()
+    );
+
+    List<Product2> precheck = [
+      SELECT Id, Ticket_Price__c
+      FROM Product2
+      WHERE
+        Id = :productId
+        AND RecordTypeId = :eventRtId
+        AND Published__c = TRUE
+        AND Start_DateTime__c >= :nowTime
+        AND Start_DateTime__c <= :endTime
+      WITH USER_MODE
+      LIMIT 1
+    ];
+    if (precheck.isEmpty()) {
+      throw new AuraHandledException('This event is no longer available.');
+    }
+    if (
+      precheck[0].Ticket_Price__c != null &&
+      precheck[0].Ticket_Price__c > 0
+    ) {
+      return PublicRegistrationService.register(data, false);
+    }
+
     Savepoint sp = Database.setSavepoint();
 
     try {
-      String email = getText(data, 'email').toLowerCase();
-      Id productId = Id.valueOf(getText(data, 'eventId'));
-      Id eventRtId = PublicRegistrationService.getEventProductRecordTypeId();
-
-      Datetime nowTime = System.now();
-      Datetime endTime = nowTime.addMonths(
-        PublicRegistrationService.getDiscoveryWindowMonths()
-      );
-
       List<Product2> products = [
         SELECT
           Id,
@@ -101,6 +126,13 @@ public with sharing class EventController {
       }
 
       Product2 selectedProduct = products[0];
+      if (
+        selectedProduct.Ticket_Price__c != null &&
+        selectedProduct.Ticket_Price__c > 0
+      ) {
+        Database.rollback(sp);
+        return PublicRegistrationService.register(data, false);
+      }
 
       List<Map<String, String>> attendees = PublicRegistrationService.parseAttendees(
         data
@@ -127,16 +159,6 @@ public with sharing class EventController {
         return 'ALREADY_REGISTERED';
       }
 
-      // Check if this is a PAID event (internal users bypass payment for now - can be changed)
-      Boolean isPaidEvent =
-        selectedProduct.Ticket_Price__c != null &&
-        selectedProduct.Ticket_Price__c > 0;
-
-      // For internal users on paid events, we can either:
-      // Option 1: Skip payment (admin override)
-      // Option 2: Redirect to payment like guests
-      // Current implementation: Option 1 - Admin can register without payment
-
       if (
         selectedProduct.Remaining_Seats__c <= 0 &&
         !selectedProduct.Allow_Special_Requests__c
@@ -162,7 +184,7 @@ public with sharing class EventController {
         bookingStage,
         groupKey,
         false,
-        isPaidEvent
+        false
       );
 
       return bookingStage;

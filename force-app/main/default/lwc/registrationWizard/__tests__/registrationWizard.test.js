@@ -105,6 +105,20 @@ async function flushMicrotasks() {
   await Promise.resolve();
 }
 
+async function solveCaptcha() {
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin: window.location.origin,
+      data: {
+        source: "recaptcha-widget",
+        type: "CAPTCHA_SUCCESS",
+        token: "test-captcha-token"
+      }
+    })
+  );
+  await flushMicrotasks();
+}
+
 function setFieldValue(cmp, value) {
   cmp.value = value;
   cmp.setCustomValidity = jest.fn();
@@ -210,6 +224,7 @@ describe("c-registration-wizard", () => {
       .querySelector("footer.wizard-footer button.cm-btn-primary")
       .click();
     await flushMicrotasks();
+    await solveCaptcha();
 
     expect(registerCandidate).toHaveBeenCalledTimes(1);
 
@@ -368,9 +383,11 @@ describe("c-registration-wizard", () => {
       .querySelector("footer.wizard-footer button.cm-btn-primary")
       .click();
     await flushMicrotasks();
+    await solveCaptcha();
 
     expect(registerCandidate).toHaveBeenCalledTimes(1);
     const submittedArg = registerCandidate.mock.calls[0][0].data;
+    expect(submittedArg.captchaToken).toBe("test-captcha-token");
     expect(submittedArg.groupKey).toBeTruthy();
     expect(submittedArg.additionalAttendees).toEqual([
       {
@@ -529,6 +546,7 @@ describe("c-registration-wizard", () => {
       .querySelector("footer.wizard-footer button.cm-btn-primary")
       .click();
     await flushMicrotasks();
+    await solveCaptcha();
 
     expect(getPendingPaymentByGroup).toHaveBeenCalledTimes(1);
     expect(element.shadowRoot.querySelector(".success-screen")).toBeNull();
@@ -651,6 +669,7 @@ describe("c-registration-wizard", () => {
       .querySelector("footer.wizard-footer button.cm-btn-primary")
       .click();
     await flushMicrotasks();
+    await solveCaptcha();
 
     expect(createCheckoutOrder).toHaveBeenCalledWith({
       leadId: "00Qd20000000077AAA",

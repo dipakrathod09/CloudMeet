@@ -1550,4 +1550,71 @@ private class EventControllerTest {
       'Flow relay must publish CloudMeet_Email__e instead of consuming Apex SingleEmail invocations.'
     );
   }
+
+  @IsTest
+  static void testStandardUserPaidEventRequiresPaymentAndCaptcha() {
+    Product2 paidEvent = createEvent(
+      'Internal Paid Security Event',
+      5,
+      true,
+      false,
+      System.now().addDays(10)
+    );
+    paidEvent.Ticket_Price__c = 499;
+    update as system paidEvent;
+
+    Map<String, Object> noCaptchaPayload = createPayload(
+      paidEvent.Id,
+      'internal.nocaptcha@example.com'
+    );
+    noCaptchaPayload.put('directCheckout', 'true');
+
+    RecaptchaService.bypassInTests = false;
+    RecaptchaService.testSettingsOverride = new reCAPTCHA_Settings__mdt(
+      DeveloperName = 'Default',
+      Is_Enabled__c = true,
+      Site_Key__c = 'test-site-key'
+    );
+    String blockedResult;
+    try {
+      blockedResult = EventController.registerCandidate(noCaptchaPayload);
+    } finally {
+      RecaptchaService.bypassInTests = true;
+      RecaptchaService.testSettingsOverride = null;
+    }
+    System.assertEquals(
+      'CAPTCHA_FAILED',
+      blockedResult,
+      'Authenticated users must fail CAPTCHA verification when token is blank.'
+    );
+
+    Map<String, Object> paidPayload = createPayload(
+      paidEvent.Id,
+      'internal.paid@example.com'
+    );
+    paidPayload.put('directCheckout', 'true');
+    paidPayload.put('groupKey', 'INT-PAID-001');
+
+    Test.startTest();
+    String paidResult = EventController.registerCandidate(paidPayload);
+    Test.stopTest();
+
+    Map<String, Object> parsed = (Map<String, Object>) JSON.deserializeUntyped(
+      paidResult
+    );
+    System.assertEquals(
+      'CHECKOUT_READY',
+      parsed.get('status'),
+      'Paid event for authenticated user must require Razorpay checkout instead of auto-confirming.'
+    );
+    System.assertEquals(
+      0,
+      [
+        SELECT COUNT()
+        FROM Opportunity
+        WHERE Event_Product__c = :paidEvent.Id
+        WITH SYSTEM_MODE
+      ]
+    );
+  }
 }

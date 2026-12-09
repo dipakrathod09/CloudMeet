@@ -1247,14 +1247,19 @@ public without sharing class PublicRegistrationService {
   // ==========================================
 
   public static String register(Map<String, Object> data) {
-    if (UserInfo.getUserType() != 'Guest') {
-      throw new AuraHandledException('Invalid registration request.');
-    }
+    return register(data, true);
+  }
 
+  public static String register(
+    Map<String, Object> data,
+    Boolean verifyCaptcha
+  ) {
     // Verify reCAPTCHA BEFORE setting Savepoint (callouts cannot follow Savepoint)
-    String captchaToken = getText(data, 'captchaToken');
-    if (!RecaptchaService.verifyToken(captchaToken)) {
-      return 'CAPTCHA_FAILED';
+    if (verifyCaptcha) {
+      String captchaToken = getText(data, 'captchaToken');
+      if (!RecaptchaService.verifyToken(captchaToken)) {
+        return 'CAPTCHA_FAILED';
+      }
     }
 
     Savepoint sp = Database.setSavepoint();
