@@ -10,5 +10,10 @@
         <sharedTo>Event_Organizer</sharedTo>
         <sharedToType>Role</sharedToType>
     </folderShares>
+    <folderShares>
+        <accessLevel>View</accessLevel>
+        <sharedTo>Service_and_Approval_Agent</sharedTo>
+        <sharedToType>Role</sharedToType>
+    </folderShares>
     <name>Event Service Dashboards</name>
 </DashboardFolder>

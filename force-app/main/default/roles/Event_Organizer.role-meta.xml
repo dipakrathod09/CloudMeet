@@ -1,9 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8" ?>
 <Role xmlns="http://soap.sforce.com/2006/04/metadata">
     <caseAccessLevel>Edit</caseAccessLevel>
     <contactAccessLevel>Edit</contactAccessLevel>
-    <description>Full CRUD on Events and Registrations. Owns all event records.</description>
+    <description
+  >Full CRUD on Events and Registrations. Owns all event records.</description>
     <mayForecastManagerShare>false</mayForecastManagerShare>
     <name>Event Organizer</name>
     <opportunityAccessLevel>Edit</opportunityAccessLevel>
+    <parentRole>CloudMeet_Admin</parentRole>
 </Role>

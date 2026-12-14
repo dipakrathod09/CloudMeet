@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Role xmlns="http://soap.sforce.com/2006/04/metadata">
+    <caseAccessLevel>Edit</caseAccessLevel>
+    <contactAccessLevel>Edit</contactAccessLevel>
+    <description
+  >Handles Support Cases, Omni-Channel queues, and VIP Approvals.</description>
+    <mayForecastManagerShare>false</mayForecastManagerShare>
+    <name>Service &amp; Approval Agent</name>
+    <opportunityAccessLevel>Edit</opportunityAccessLevel>
+    <parentRole>CloudMeet_Admin</parentRole>
+</Role>
