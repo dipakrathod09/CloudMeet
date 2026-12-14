@@ -220,7 +220,8 @@ public without sharing class RegistrationHandler {
       WHERE
         IsActive = TRUE
         AND UserType = 'Standard'
-        AND Profile.Name = 'Event_Approver'
+        AND (Profile.Name = 'Event_Approver'
+        OR UserRole.DeveloperName = 'Service_and_Approval_Agent')
       WITH SYSTEM_MODE
       LIMIT 1
     ];

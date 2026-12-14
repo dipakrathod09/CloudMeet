@@ -34,7 +34,7 @@
             <assignToReference>$Record.Event_Approver__c</assignToReference>
             <operator>Assign</operator>
             <value>
-                <stringValue>005d200000WQQ4TAAX</stringValue>
+                <stringValue>005d200000WQQCXAA5</stringValue>
             </value>
         </assignmentItems>
         <connector>
