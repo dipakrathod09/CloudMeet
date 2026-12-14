@@ -144,14 +144,121 @@
                         </a>
                       </div>
                     </template>
+                    <div class="lookup-support-bar">
+                      <button
+                        type="button"
+                        class="cm-btn cm-btn-ghost cm-btn-sm"
+                        data-ref={item.bookingReference}
+                        data-event={item.eventName}
+                        onclick={handleOpenSupportForm}
+                      >
+                        Need Help?
+                      </button>
+                    </div>
                   </article>
                 </template>
               </div>
+
+              <template lwc:if={supportCreatedCase}>
+                <div class="message success lookup-support-msg" role="status">
+                  Support Ticket
+                  <strong class="cm-mono"
+                    >{supportCreatedCase.caseNumber}</strong
+                  >
+                  created and routed to
+                  <strong>{supportCreatedCase.ownerName}</strong>.
+                </div>
+              </template>
+
+              <template lwc:if={supportOpen}>
+                <div class="support-drawer">
+                  <div class="support-drawer-head">
+                    <h3>Raise a Support Ticket</h3>
+                    <template lwc:if={supportBookingRef}>
+                      <span class="status registered">{supportBookingRef}</span>
+                    </template>
+                  </div>
+                  <template lwc:if={supportError}>
+                    <div class="message error" role="alert">{supportError}</div>
+                  </template>
+                  <div class="track-grid">
+                    <lightning-combobox
+                      name="supportCategory"
+                      label="Category"
+                      value={supportCategory}
+                      options={supportCategoryOptions}
+                      onchange={handleSupportCategoryChange}
+                    ></lightning-combobox>
+                    <lightning-input
+                      type="text"
+                      label="Subject"
+                      value={supportSubject}
+                      required
+                      onchange={handleSupportSubjectChange}
+                    ></lightning-input>
+                  </div>
+                  <div class="support-desc-wrap">
+                    <lightning-textarea
+                      label="Details"
+                      value={supportDescription}
+                      placeholder="Describe the payment, QR pass, or registration issue..."
+                      onchange={handleSupportDescriptionChange}
+                    ></lightning-textarea>
+                  </div>
+                  <div class="support-drawer-actions">
+                    <button
+                      type="button"
+                      class="cm-btn cm-btn-ghost"
+                      onclick={handleCloseSupportForm}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      class="cm-btn cm-btn-primary"
+                      disabled={isSubmittingSupport}
+                      onclick={handleSubmitSupportCase}
+                    >
+                      <template lwc:if={isSubmittingSupport}
+                        >Submitting...</template
+                      >
+                      <template lwc:else>Submit Support Ticket</template>
+                    </button>
+                  </div>
+                </div>
+              </template>
+
+              <template lwc:if={supportCases.length}>
+                <div class="support-ticket-list">
+                  <h3 class="support-section-title">Your Support Tickets</h3>
+                  <template for:each={supportCases} for:item="ticket">
+                    <div key={ticket.id} class="support-ticket-row">
+                      <div>
+                        <strong class="cm-mono">{ticket.caseNumber}</strong>
+                        <span class="support-ticket-subj"
+                          >{ticket.subject}</span
+                        >
+                        <p class="lookup-date">
+                          {ticket.category} &middot; Assigned to
+                          {ticket.ownerName} &middot; {ticket.createdDate}
+                        </p>
+                      </div>
+                      <span class="status registered">{ticket.status}</span>
+                    </div>
+                  </template>
+                </div>
+              </template>
             </template>
             <template lwc:else>
               <div class="notice">
                 No matching registrations found for that email and Booking
                 Reference / Last Name.
+                <a
+                  href={supportPageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >Raise a Support Ticket &rarr;</a
+                >
               </div>
             </template>
           </template>

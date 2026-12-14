@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Queue xmlns="http://soap.sforce.com/2006/04/metadata">
+    <doesIncludeBosses>false</doesIncludeBosses>
+    <doesSendEmailToMembers>false</doesSendEmailToMembers>
+    <name>Payment Support</name>
+    <queueMembers>
+        <users>
+            <user>workevoqdipak@playful-bear-1u1sup.com</user>
+        </users>
+    </queueMembers>
+    <queueRoutingConfig>Payment_Case_Routing</queueRoutingConfig>
+    <queueSobject>
+        <sobjectType>Case</sobjectType>
+    </queueSobject>
+</Queue>

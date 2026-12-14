@@ -765,6 +765,79 @@ h2 {
   margin-top: 12px;
 }
 
+.lookup-support-bar {
+  margin-top: 10px;
+}
+
+.cm-btn-sm {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.lookup-support-msg {
+  margin-top: 16px;
+}
+
+.support-drawer {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--cm-border, #e5e7eb);
+  border-radius: 12px;
+  background: var(--cm-surface, #ffffff);
+}
+
+.support-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.support-drawer-head h3,
+.support-section-title {
+  margin: 0;
+  font-family: var(--cm-font-heading, "Manrope", sans-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cm-fg, #333333);
+}
+
+.support-desc-wrap {
+  margin-top: 10px;
+}
+
+.support-drawer-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.support-ticket-list {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.support-ticket-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--cm-border, #e5e7eb);
+  background: var(--cm-bg, #f6f7f9);
+}
+
+.support-ticket-subj {
+  margin-left: 8px;
+  font-weight: 600;
+  color: var(--cm-fg, #333333);
+}
+
 /* ─── Notices & messages ─────────────────────────────────────────────────── */
 
 .notice,

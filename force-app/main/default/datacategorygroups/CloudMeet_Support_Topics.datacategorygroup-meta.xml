@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<DataCategoryGroup xmlns="http://soap.sforce.com/2006/04/metadata">
+    <active>true</active>
+    <dataCategory>
+        <dataCategory>
+            <label>Tickets &amp; QR Passes</label>
+            <name>Tickets_QR_Passes</name>
+        </dataCategory>
+        <dataCategory>
+            <label>Payments &amp; Refunds</label>
+            <name>Payments_Refunds</name>
+        </dataCategory>
+        <dataCategory>
+            <label>VIP &amp; Waitlist</label>
+            <name>VIP_Waitlist</name>
+        </dataCategory>
+        <dataCategory>
+            <label>Event Check-In</label>
+            <name>Event_Check_In</name>
+        </dataCategory>
+        <label>All</label>
+        <name>All</name>
+    </dataCategory>
+    <description
+  >CloudMeet support categories for attendee self-service and Service Console articles.</description>
+    <label>CloudMeet Support Topics</label>
+    <objectUsage>
+        <object>KnowledgeArticleVersion</object>
+    </objectUsage>
+</DataCategoryGroup>

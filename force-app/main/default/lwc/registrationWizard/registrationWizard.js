@@ -9,7 +9,16 @@ import createCheckoutOrder from "@salesforce/apex/PublicRegistrationService.crea
 import confirmOrderPayment from "@salesforce/apex/PublicRegistrationService.confirmOrderPayment";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
+import createSupportCase from "@salesforce/apex/CaseSupportService.createSupportCase";
+import getSupportCases from "@salesforce/apex/CaseSupportService.getSupportCases";
 import { refreshApex } from "@salesforce/apex";
+
+const SUPPORT_CATEGORY_OPTIONS = [
+  { label: "Payment / Refund", value: "Payment / Refund" },
+  { label: "QR Pass / Technical", value: "QR Pass / Technical" },
+  { label: "Registration / VIP", value: "Registration / VIP" },
+  { label: "General Inquiry", value: "General Inquiry" }
+];
 import isGuest from "@salesforce/user/isGuest";
 
 // ─── DROPDOWN OPTIONS ────────────────────────────────────────────────────────
@@ -139,7 +148,26 @@ export default class RegistrationWizard extends LightningElement {
   hasLookupSubmitted = false;
   lookupResults = [];
 
+  // Portal Support Case intake state (inside Track Registration)
+  supportOpen = false;
+  supportBookingRef = "";
+  supportEventName = "";
+  supportCategory = "QR Pass / Technical";
+  supportSubject = "";
+  supportDescription = "";
+  supportError = "";
+  isSubmittingSupport = false;
+  supportCreatedCase = null;
+  supportCases = [];
+
   // ── Dropdown option lists ──────────────────────────────────────────────────
+
+  get supportCategoryOptions() {
+    return SUPPORT_CATEGORY_OPTIONS;
+  }
+  get supportPageUrl() {
+    return "/eventsvforcesite/apex/EventSupport";
+  }
 
   get jobTitleOptions() {
     return JOB_TITLE_OPTIONS;
@@ -545,6 +573,8 @@ export default class RegistrationWizard extends LightningElement {
     this.isLookingUp = true;
     this.lookupError = "";
     this.hasLookupSubmitted = false;
+    this.supportOpen = false;
+    this.supportCreatedCase = null;
     try {
       const rows = await lookupRegistration({ email, verification: token });
       this.lookupResults = (rows || []).map((row) => ({
@@ -552,12 +582,87 @@ export default class RegistrationWizard extends LightningElement {
         badgeClass: `status ${this.mapToneToClass(row.statusTone)}`
       }));
       this.hasLookupSubmitted = true;
+      if (this.lookupResults.length) {
+        try {
+          const cases = await getSupportCases({ email, verification: token });
+          this.supportCases = cases || [];
+        } catch {
+          this.supportCases = [];
+        }
+      } else {
+        this.supportCases = [];
+      }
     } catch (err) {
       this.lookupError =
         err?.body?.message || "Unable to check registration status right now.";
       this.lookupResults = [];
+      this.supportCases = [];
     } finally {
       this.isLookingUp = false;
+    }
+  }
+
+  handleOpenSupportForm(event) {
+    const ref = event.currentTarget.dataset.ref || "";
+    const eventName = event.currentTarget.dataset.event || "";
+    this.supportBookingRef = ref;
+    this.supportEventName = eventName;
+    this.supportCategory = "QR Pass / Technical";
+    this.supportSubject = ref
+      ? `Support request for ${ref}`
+      : `Support request for ${eventName || "CloudMeet Event"}`;
+    this.supportDescription = "";
+    this.supportError = "";
+    this.supportCreatedCase = null;
+    this.supportOpen = true;
+  }
+
+  handleCloseSupportForm() {
+    this.supportOpen = false;
+    this.supportError = "";
+  }
+
+  handleSupportCategoryChange(event) {
+    this.supportCategory = event.detail.value;
+    this.supportError = "";
+  }
+
+  handleSupportSubjectChange(event) {
+    this.supportSubject = event.detail.value;
+    this.supportError = "";
+  }
+
+  handleSupportDescriptionChange(event) {
+    this.supportDescription = event.detail.value;
+  }
+
+  async handleSubmitSupportCase() {
+    const email = (this.lookupEmail || "").trim().toLowerCase();
+    const token = (this.lookupToken || "").trim();
+    const subject = (this.supportSubject || "").trim();
+    if (!subject) {
+      this.supportError = "Please enter a short summary of your issue.";
+      return;
+    }
+    this.isSubmittingSupport = true;
+    this.supportError = "";
+    try {
+      const created = await createSupportCase({
+        email,
+        verification: token,
+        bookingReference: this.supportBookingRef || null,
+        category: this.supportCategory,
+        subject,
+        description: (this.supportDescription || "").trim()
+      });
+      this.supportCreatedCase = created;
+      this.supportCases = [created, ...(this.supportCases || [])];
+      this.supportOpen = false;
+    } catch (err) {
+      this.supportError =
+        err?.body?.message || "Unable to submit support ticket right now.";
+    } finally {
+      this.isSubmittingSupport = false;
     }
   }
 

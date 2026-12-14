@@ -9,6 +9,8 @@ import createCheckoutOrder from "@salesforce/apex/PublicRegistrationService.crea
 import confirmOrderPayment from "@salesforce/apex/PublicRegistrationService.confirmOrderPayment";
 import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus";
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
+import createSupportCase from "@salesforce/apex/CaseSupportService.createSupportCase";
+import getSupportCases from "@salesforce/apex/CaseSupportService.getSupportCases";
 
 jest.mock(
   "@salesforce/apex/PublicRegistrationService.getOpenEvents",
@@ -60,6 +62,18 @@ jest.mock(
 
 jest.mock(
   "@salesforce/apex/PublicRegistrationService.lookupRegistration",
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/CaseSupportService.createSupportCase",
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/CaseSupportService.getSupportCases",
   () => ({ default: jest.fn() }),
   { virtual: true }
 );
@@ -133,6 +147,18 @@ describe("c-registration-wizard", () => {
     getRegisteredEventIds.mockResolvedValue([]);
     registerCandidate.mockResolvedValue("Confirmed");
     lookupRegistration.mockResolvedValue([]);
+    getSupportCases.mockResolvedValue([]);
+    createSupportCase.mockResolvedValue({
+      id: "500d20000000001AAA",
+      caseNumber: "00001099",
+      subject: "Support request for BOOK-0031",
+      status: "New",
+      priority: "Medium",
+      category: "QR Pass / Technical",
+      bookingReference: "BOOK-0031",
+      ownerName: "Technical Support",
+      createdDate: "Dec 10, 2026 12:30 PM IST"
+    });
   });
 
   afterEach(() => {
@@ -714,5 +740,71 @@ describe("c-registration-wizard", () => {
     expect(
       element.shadowRoot.querySelector(".success-details code").textContent
     ).toBe("BOOK-MOD-1");
+  });
+
+  it("allows raising a support ticket from Track Registration", async () => {
+    lookupRegistration.mockResolvedValue([
+      {
+        id: "006d20000000011AAA",
+        eventName: "CloudMeet AI Summit",
+        eventDate: "Feb 15, 2027 04:00 PM IST",
+        bookingReference: "BOOK-0031",
+        statusLabel: "Confirmed",
+        statusTone: "success",
+        paymentStatus: "Paid",
+        checkedIn: false,
+        paymentUrl: null
+      }
+    ]);
+
+    const element = createElement("c-registration-wizard", {
+      is: RegistrationWizard
+    });
+    document.body.appendChild(element);
+    await flushMicrotasks();
+
+    element.shadowRoot
+      .querySelector(".cm-hero-actions button.cm-btn-secondary")
+      .click();
+    await flushMicrotasks();
+
+    const inputs = element.shadowRoot.querySelectorAll(
+      "section.wizard lightning-input"
+    );
+    setFieldValue(inputs[0], "riya@example.com");
+    setFieldValue(inputs[1], "BOOK-0031");
+
+    element.shadowRoot
+      .querySelector("section.wizard .track-actions button.cm-btn-primary")
+      .click();
+    await flushMicrotasks();
+
+    const needHelpBtn = element.shadowRoot.querySelector(
+      ".lookup-support-bar button"
+    );
+    expect(needHelpBtn).not.toBeNull();
+    needHelpBtn.click();
+    await flushMicrotasks();
+
+    const drawer = element.shadowRoot.querySelector(".support-drawer");
+    expect(drawer).not.toBeNull();
+
+    const descBox = drawer.querySelector("lightning-textarea");
+    setFieldValue(descBox, "QR pass missing in inbox.");
+
+    drawer.querySelector("button.cm-btn-primary").click();
+    await flushMicrotasks();
+
+    expect(createSupportCase).toHaveBeenCalledWith({
+      email: "riya@example.com",
+      verification: "BOOK-0031",
+      bookingReference: "BOOK-0031",
+      category: "QR Pass / Technical",
+      subject: "Support request for BOOK-0031",
+      description: "QR pass missing in inbox."
+    });
+    expect(
+      element.shadowRoot.querySelector(".lookup-support-msg").textContent
+    ).toContain("00001099");
   });
 });

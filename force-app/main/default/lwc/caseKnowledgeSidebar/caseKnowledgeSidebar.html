@@ -1,0 +1,89 @@
+<template>
+  <lightning-card title="CloudMeet Knowledge" icon-name="standard:knowledge">
+    <div class="slds-p-horizontal_small slds-p-bottom_small">
+      <div
+        class="slds-grid slds-gutters_x-small slds-grid_vertical-align-end slds-m-bottom_x-small"
+      >
+        <div class="slds-col slds-grow">
+          <lightning-input
+            type="search"
+            label="Search Knowledge Articles"
+            value={searchKey}
+            placeholder="Search QR, refund, VIP..."
+            onchange={handleSearchChange}
+          ></lightning-input>
+        </div>
+        <template lwc:if={caseCategory}>
+          <div class="slds-col slds-no-flex">
+            <lightning-button
+              label={filterToggleLabel}
+              variant="neutral"
+              onclick={handleToggleCategoryFilter}
+            ></lightning-button>
+          </div>
+        </template>
+      </div>
+
+      <template lwc:if={errorMessage}>
+        <div
+          class="slds-text-color_error slds-text-body_small slds-m-bottom_x-small"
+        >
+          {errorMessage}
+        </div>
+      </template>
+
+      <template lwc:if={articles.length}>
+        <ul class="slds-has-dividers_around-space">
+          <template for:each={articles} for:item="art">
+            <li key={art.id} class="slds-item slds-p-around_x-small">
+              <div
+                class="slds-grid slds-grid_align-spread slds-grid_vertical-align-center"
+              >
+                <button
+                  type="button"
+                  class="slds-button slds-text-align_left kb-title-btn"
+                  data-id={art.id}
+                  onclick={handleSelectArticle}
+                >
+                  {art.title}
+                </button>
+                <lightning-button-icon
+                  icon-name="utility:copy"
+                  alternative-text="Copy summary"
+                  title="Copy article summary"
+                  size="small"
+                  data-id={art.id}
+                  onclick={handleCopySummary}
+                ></lightning-button-icon>
+              </div>
+              <p
+                class="slds-text-body_small slds-text-color_weak slds-m-top_xx-small"
+              >
+                {art.summary}
+              </p>
+              <template lwc:if={art.isExpanded}>
+                <div
+                  class="slds-box slds-box_xx-small slds-theme_shade slds-m-top_x-small slds-text-body_small"
+                >
+                  <template lwc:if={art.question}>
+                    <p class="slds-m-bottom_xx-small">
+                      <strong>Q:</strong> {art.question}
+                    </p>
+                  </template>
+                  <lightning-formatted-rich-text
+                    value={art.answerHtml}
+                  ></lightning-formatted-rich-text>
+                </div>
+              </template>
+            </li>
+          </template>
+        </ul>
+      </template>
+      <template lwc:else>
+        <p class="slds-text-body_small slds-text-color_weak">
+          No matching Knowledge articles found.
+        </p>
+      </template>
+    </div>
+  </lightning-card>
+</template>

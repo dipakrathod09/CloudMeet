@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<QueueRoutingConfig xmlns="http://soap.sforce.com/2006/04/metadata">
+    <capacityWeight>1.0</capacityWeight>
+    <isAttributeBased>false</isAttributeBased>
+    <label>Registration Case Routing</label>
+    <pushTimeout>45</pushTimeout>
+    <routingModel>LEAST_ACTIVE</routingModel>
+    <routingPriority>3</routingPriority>
+</QueueRoutingConfig>
