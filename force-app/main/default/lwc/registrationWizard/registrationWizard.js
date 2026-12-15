@@ -11,6 +11,7 @@ import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus"
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 import createSupportCase from "@salesforce/apex/CaseSupportService.createSupportCase";
 import getSupportCases from "@salesforce/apex/CaseSupportService.getSupportCases";
+import searchPublicFaqs from "@salesforce/apex/CaseSupportService.searchPublicFaqs";
 import { refreshApex } from "@salesforce/apex";
 
 const SUPPORT_CATEGORY_OPTIONS = [
@@ -159,6 +160,9 @@ export default class RegistrationWizard extends LightningElement {
   isSubmittingSupport = false;
   supportCreatedCase = null;
   supportCases = [];
+  supportFaqs = [];
+  supportFaqSearch = "";
+  _categoryFaqs = [];
 
   // ── Dropdown option lists ──────────────────────────────────────────────────
 
@@ -612,9 +616,11 @@ export default class RegistrationWizard extends LightningElement {
       ? `Support request for ${ref}`
       : `Support request for ${eventName || "CloudMeet Event"}`;
     this.supportDescription = "";
+    this.supportFaqSearch = "";
     this.supportError = "";
     this.supportCreatedCase = null;
     this.supportOpen = true;
+    this.loadSupportFaqs();
   }
 
   handleCloseSupportForm() {
@@ -625,6 +631,41 @@ export default class RegistrationWizard extends LightningElement {
   handleSupportCategoryChange(event) {
     this.supportCategory = event.detail.value;
     this.supportError = "";
+    this.loadSupportFaqs();
+  }
+
+  handleSupportFaqSearchChange(event) {
+    this.supportFaqSearch = event.detail.value || "";
+    this.filterSupportFaqs();
+  }
+
+  async loadSupportFaqs() {
+    try {
+      const faqs = await searchPublicFaqs({
+        searchKey: null,
+        caseCategory: this.supportCategory || null
+      });
+      this._categoryFaqs = faqs || [];
+      this.filterSupportFaqs();
+    } catch {
+      this._categoryFaqs = [];
+      this.supportFaqs = [];
+    }
+  }
+
+  filterSupportFaqs() {
+    const q = (this.supportFaqSearch || "").trim().toLowerCase();
+    if (!q) {
+      this.supportFaqs = this._categoryFaqs;
+      return;
+    }
+    this.supportFaqs = this._categoryFaqs.filter((faq) => {
+      const hay = [faq.title, faq.question, faq.summary]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
   }
 
   handleSupportSubjectChange(event) {

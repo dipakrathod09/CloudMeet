@@ -265,7 +265,8 @@ private class CaseSupportServiceTest {
       UrlName = 'test-qr-pass-guide',
       Summary = 'Quick guide for QR passes',
       Question__c = 'Where is my QR pass?',
-      Answer__c = '<p>Check your email inbox.</p>'
+      Answer__c = '<p>Check your email inbox.</p>',
+      IsVisibleInPkb = true
     );
     insert draft;
     Knowledge__kav inserted = [
@@ -292,6 +293,11 @@ private class CaseSupportServiceTest {
       '',
       'QR Pass / Technical'
     );
+    List<Map<String, Object>> publicHits = CaseSupportService.searchPublicFaqs(
+      'QR',
+      null
+    );
+    String publicJson = new CaseSupportService().getPublicFaqsJson();
     Test.stopTest();
 
     System.assert(
@@ -301,6 +307,14 @@ private class CaseSupportServiceTest {
     System.assert(
       !catHits.isEmpty(),
       'Expected category-filtered Knowledge match.'
+    );
+    System.assert(
+      !publicHits.isEmpty(),
+      'Expected public Knowledge FAQ match.'
+    );
+    System.assert(
+      publicJson.contains('Test QR Pass Guide'),
+      'Expected Visualforce FAQ JSON to include published public article.'
     );
   }
 }

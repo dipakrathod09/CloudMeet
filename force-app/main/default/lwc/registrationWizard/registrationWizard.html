@@ -181,6 +181,34 @@
                   <template lwc:if={supportError}>
                     <div class="message error" role="alert">{supportError}</div>
                   </template>
+                  <div class="support-faq-box">
+                    <div class="support-faq-head">
+                      <span class="support-faq-label"
+                        >Quick Answers (Check before submitting)</span
+                      >
+                      <lightning-input
+                        type="search"
+                        variant="label-hidden"
+                        placeholder="Search FAQs..."
+                        value={supportFaqSearch}
+                        onchange={handleSupportFaqSearchChange}
+                      ></lightning-input>
+                    </div>
+                    <template lwc:if={supportFaqs.length}>
+                      <div class="support-faq-list">
+                        <template for:each={supportFaqs} for:item="faq">
+                          <details key={faq.id} class="support-faq-item">
+                            <summary>{faq.displayQuestion}</summary>
+                            <div class="support-faq-answer">
+                              <lightning-formatted-rich-text
+                                value={faq.answerHtml}
+                              ></lightning-formatted-rich-text>
+                            </div>
+                          </details>
+                        </template>
+                      </div>
+                    </template>
+                  </div>
                   <div class="track-grid">
                     <lightning-combobox
                       name="supportCategory"

@@ -11,6 +11,7 @@ import getPaymentStatus from "@salesforce/apex/EventController.getPaymentStatus"
 import lookupRegistration from "@salesforce/apex/PublicRegistrationService.lookupRegistration";
 import createSupportCase from "@salesforce/apex/CaseSupportService.createSupportCase";
 import getSupportCases from "@salesforce/apex/CaseSupportService.getSupportCases";
+import searchPublicFaqs from "@salesforce/apex/CaseSupportService.searchPublicFaqs";
 
 jest.mock(
   "@salesforce/apex/PublicRegistrationService.getOpenEvents",
@@ -74,6 +75,12 @@ jest.mock(
 
 jest.mock(
   "@salesforce/apex/CaseSupportService.getSupportCases",
+  () => ({ default: jest.fn() }),
+  { virtual: true }
+);
+
+jest.mock(
+  "@salesforce/apex/CaseSupportService.searchPublicFaqs",
   () => ({ default: jest.fn() }),
   { virtual: true }
 );
@@ -148,6 +155,7 @@ describe("c-registration-wizard", () => {
     registerCandidate.mockResolvedValue("Confirmed");
     lookupRegistration.mockResolvedValue([]);
     getSupportCases.mockResolvedValue([]);
+    searchPublicFaqs.mockResolvedValue([]);
     createSupportCase.mockResolvedValue({
       id: "500d20000000001AAA",
       caseNumber: "00001099",
@@ -743,6 +751,14 @@ describe("c-registration-wizard", () => {
   });
 
   it("allows raising a support ticket from Track Registration", async () => {
+    searchPublicFaqs.mockResolvedValue([
+      {
+        id: "ka0d20000000001AAA",
+        title: "QR Pass Guide",
+        displayQuestion: "How do I resend my QR pass?",
+        answerHtml: "<p>Use Track Registration or ask support.</p>"
+      }
+    ]);
     lookupRegistration.mockResolvedValue([
       {
         id: "006d20000000011AAA",
@@ -788,6 +804,13 @@ describe("c-registration-wizard", () => {
 
     const drawer = element.shadowRoot.querySelector(".support-drawer");
     expect(drawer).not.toBeNull();
+    expect(searchPublicFaqs).toHaveBeenCalledWith({
+      searchKey: null,
+      caseCategory: "QR Pass / Technical"
+    });
+    expect(
+      drawer.querySelector(".support-faq-item summary").textContent
+    ).toContain("How do I resend my QR pass?");
 
     const descBox = drawer.querySelector("lightning-textarea");
     setFieldValue(descBox, "QR pass missing in inbox.");

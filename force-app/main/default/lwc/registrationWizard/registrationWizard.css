@@ -807,6 +807,56 @@ h2 {
   margin-top: 10px;
 }
 
+.support-faq-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--cm-border, #e5e7eb);
+  background: var(--cm-bg, #f6f7f9);
+}
+
+.support-faq-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-faq-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cm-fg, #333333);
+}
+
+.support-faq-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.support-faq-item {
+  border-radius: 8px;
+  border: 1px solid var(--cm-border, #e5e7eb);
+  background: var(--cm-surface, #ffffff);
+  padding: 8px 12px;
+}
+
+.support-faq-item summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cm-primary, #1f6feb);
+}
+
+.support-faq-answer {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cm-muted-fg, #525252);
+}
+
 .support-drawer-actions {
   margin-top: 14px;
   display: flex;

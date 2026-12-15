@@ -294,6 +294,26 @@ public without sharing class CaseSupportService {
   }
 
   /**
+   * @description Visualforce getter exposing published public FAQs as JSON
+   *              for the Web-to-Case EventSupport portal page.
+   */
+  public String getPublicFaqsJson() {
+    return JSON.serialize(queryKnowledge(null, null, true));
+  }
+
+  /**
+   * @description Searches published public Knowledge articles (IsVisibleInPkb = true)
+   *              for Experience Cloud attendee self-service before creating a Case.
+   */
+  @AuraEnabled(cacheable=true)
+  public static List<Map<String, Object>> searchPublicFaqs(
+    String searchKey,
+    String caseCategory
+  ) {
+    return queryKnowledge(searchKey, caseCategory, true);
+  }
+
+  /**
    * @description Searches published CloudMeet Knowledge articles, filtering by
    *              CloudMeet_Support_Topics Data Category when a matching Case Category is passed.
    */
@@ -302,6 +322,14 @@ public without sharing class CaseSupportService {
     String searchKey,
     String caseCategory
   ) {
+    return queryKnowledge(searchKey, caseCategory, false);
+  }
+
+  private static List<Map<String, Object>> queryKnowledge(
+    String searchKey,
+    String caseCategory,
+    Boolean publicOnly
+  ) {
     String term = String.isNotBlank(searchKey)
       ? '%' + searchKey.trim() + '%'
       : null;
@@ -309,6 +337,9 @@ public without sharing class CaseSupportService {
       'SELECT Id, Title, Summary, Question__c, Answer__c, UrlName ' +
       'FROM Knowledge__kav ' +
       'WHERE PublishStatus = \'Online\' AND Language = \'en_US\'';
+    if (publicOnly == true) {
+      soql += ' AND IsVisibleInPkb = TRUE';
+    }
     if (String.isNotBlank(term)) {
       soql += ' AND (Title LIKE :term OR Summary LIKE :term)';
     }
@@ -329,6 +360,9 @@ public without sharing class CaseSupportService {
           'title' => kav.Title,
           'summary' => kav.Summary,
           'question' => kav.Question__c,
+          'displayQuestion' => String.isNotBlank(kav.Question__c)
+            ? kav.Question__c
+            : kav.Title,
           'answerHtml' => kav.Answer__c,
           'urlName' => kav.UrlName
         }

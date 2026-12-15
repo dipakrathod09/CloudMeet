@@ -1,4 +1,5 @@
 <apex:page
+  controller="CaseSupportService"
   showHeader="false"
   sidebar="false"
   standardStylesheets="false"
@@ -68,16 +69,76 @@
 
             if (params.get("submitted") === "1") {
               var formPanel = document.getElementById("support-form-panel");
+              var faqPanel = document.getElementById("faq-panel");
               var thankYouPanel = document.getElementById(
                 "support-success-panel"
               );
               if (formPanel && thankYouPanel) {
                 formPanel.style.display = "none";
+                if (faqPanel) faqPanel.style.display = "none";
                 thankYouPanel.style.display = "block";
               }
             }
+            renderFaqAccordion();
           });
         })();
+
+        function sanitizeFaqHtml(html) {
+          var doc = new DOMParser().parseFromString(html || "", "text/html");
+          doc
+            .querySelectorAll("script,style,iframe,object,embed")
+            .forEach(function (el) {
+              el.remove();
+            });
+          doc.querySelectorAll("*").forEach(function (el) {
+            Array.prototype.slice.call(el.attributes).forEach(function (attr) {
+              if (attr.name.toLowerCase().indexOf("on") === 0) {
+                el.removeAttribute(attr.name);
+              }
+            });
+          });
+          return doc.body.innerHTML;
+        }
+
+        function renderFaqAccordion(filterText) {
+          var list = document.getElementById("faq-list");
+          var empty = document.getElementById("faq-empty");
+          if (!list) return;
+          var rawFaqs = [];
+          try {
+            rawFaqs = JSON.parse("{!JSENCODE(publicFaqsJson)}") || [];
+          } catch (_) {
+            rawFaqs = [];
+          }
+          var q = (filterText || "").trim().toLowerCase();
+          var matched = rawFaqs.filter(function (item) {
+            if (!q) return true;
+            var hay = (
+              (item.title || "") +
+              " " +
+              (item.question || "") +
+              " " +
+              (item.summary || "")
+            ).toLowerCase();
+            return hay.indexOf(q) !== -1;
+          });
+          list.innerHTML = "";
+          if (empty) {
+            empty.style.display = matched.length ? "none" : "block";
+          }
+          matched.forEach(function (item) {
+            var details = document.createElement("details");
+            details.className = "faq-item";
+            var summary = document.createElement("summary");
+            summary.textContent = item.displayQuestion || item.title || "FAQ";
+            var answer = document.createElement("div");
+            answer.className = "faq-answer";
+            answer.innerHTML = sanitizeFaqHtml(item.answerHtml);
+            details.appendChild(summary);
+            details.appendChild(answer);
+            list.appendChild(details);
+          });
+        }
 
         function timestamp() {
           var response = document.getElementById("g-recaptcha-response");
@@ -441,6 +502,49 @@
         .secondary-link:hover {
           text-decoration: underline;
         }
+        .faq-card {
+          margin-bottom: 24px;
+        }
+        .faq-search-wrap {
+          padding: 18px 32px 0;
+        }
+        .faq-list {
+          padding: 16px 32px 26px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .faq-item {
+          border: 1px solid var(--cm-border);
+          border-radius: 10px;
+          background: var(--cm-surface);
+          padding: 12px 16px;
+        }
+        .faq-item summary {
+          cursor: pointer;
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--cm-primary);
+        }
+        .faq-answer {
+          margin-top: 10px;
+          font-size: 14px;
+          color: var(--cm-muted-fg);
+          line-height: 1.6;
+        }
+        .faq-answer p {
+          margin: 0 0 8px;
+        }
+        .faq-answer ul {
+          margin: 0;
+          padding-left: 18px;
+        }
+        .faq-empty {
+          display: none;
+          font-size: 14px;
+          color: var(--cm-muted-fg);
+          margin: 0;
+        }
         @media (max-width: 560px) {
           .grid {
             grid-template-columns: 1fr;
@@ -511,6 +615,30 @@
       </header>
 
       <main class="page-wrap">
+        <div id="faq-panel" class="card faq-card">
+          <div class="card-header">
+            <span class="eyebrow">Self-Service Knowledge</span>
+            <h1>Frequently Asked Questions</h1>
+            <p>
+              Quick answers on QR entry passes, VIP approvals, Razorpay refunds,
+              and waitlist alerts. Still stuck? Open a ticket below.
+            </p>
+          </div>
+          <div class="faq-search-wrap">
+            <input
+              id="faq-search"
+              type="search"
+              placeholder="Search FAQs (QR pass, refund, VIP, waitlist...)"
+              oninput="renderFaqAccordion(this.value)"
+            />
+          </div>
+          <div id="faq-list" class="faq-list"></div>
+          <p id="faq-empty" class="faq-empty" style="padding: 0 32px 24px">
+            No matching FAQ found. Use the support form below and our team will
+            help right away.
+          </p>
+        </div>
+
         <div class="card">
           <div id="support-form-panel">
             <div class="card-header">
