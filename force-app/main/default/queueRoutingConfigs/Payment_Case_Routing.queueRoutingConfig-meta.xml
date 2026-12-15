@@ -3,7 +3,7 @@
     <capacityWeight>2.0</capacityWeight>
     <isAttributeBased>false</isAttributeBased>
     <label>Payment Case Routing</label>
-    <pushTimeout>30</pushTimeout>
+    <pushTimeout>120</pushTimeout>
     <routingModel>MOST_AVAILABLE</routingModel>
     <routingPriority>1</routingPriority>
 </QueueRoutingConfig>

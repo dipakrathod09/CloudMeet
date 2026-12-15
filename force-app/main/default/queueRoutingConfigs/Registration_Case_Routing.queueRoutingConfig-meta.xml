@@ -3,7 +3,7 @@
     <capacityWeight>1.0</capacityWeight>
     <isAttributeBased>false</isAttributeBased>
     <label>Registration Case Routing</label>
-    <pushTimeout>45</pushTimeout>
+    <pushTimeout>120</pushTimeout>
     <routingModel>LEAST_ACTIVE</routingModel>
     <routingPriority>3</routingPriority>
 </QueueRoutingConfig>
