@@ -215,6 +215,7 @@
                       label="Category"
                       value={supportCategory}
                       options={supportCategoryOptions}
+                      dropdown-alignment="auto"
                       onchange={handleSupportCategoryChange}
                     ></lightning-combobox>
                     <lightning-input
@@ -781,6 +782,7 @@
                 value={form.jobTitle}
                 options={jobTitleOptions}
                 placeholder="Select your role…"
+                dropdown-alignment="auto"
                 onchange={handleInput}
                 required
               >
@@ -792,6 +794,7 @@
                 value={form.qualification}
                 options={qualificationOptions}
                 placeholder="Select qualification…"
+                dropdown-alignment="auto"
                 onchange={handleInput}
                 required
               >
@@ -813,6 +816,7 @@
                 value={form.yearsOfExperience}
                 options={experienceOptions}
                 placeholder="Select range…"
+                dropdown-alignment="auto"
                 onchange={handleInput}
                 required
               >

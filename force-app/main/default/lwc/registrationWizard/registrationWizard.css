@@ -170,13 +170,14 @@
   border: 1px solid var(--cm-border, #e5e7eb);
   border-radius: 16px;
   box-shadow: var(--cm-shadow-sm, 0 2px 6px rgb(0 0 0 / 6%));
-  overflow: hidden;
+  overflow: visible;
 }
 
 .wizard-header {
   padding: 26px 32px;
   border-bottom: 1px solid var(--cm-border, #e5e7eb);
   background: var(--cm-card, #ffffff);
+  border-radius: 15px 15px 0 0;
 }
 
 .eyebrow {
@@ -300,6 +301,15 @@ h2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px 20px;
+}
+
+.form-grid lightning-combobox,
+.support-drawer lightning-combobox {
+  --lwc-colorBackgroundAlt: var(--cm-popover, #ffffff);
+  --lwc-colorBorder: var(--cm-border, #e5e7eb);
+  --lwc-colorBackgroundRowHover: var(--cm-accent, #e0f2fe);
+  --lwc-colorBackgroundRowSelected: var(--cm-selected-bg, #e0f2fe);
+  --lwc-colorTextDefault: var(--cm-fg, #333333);
 }
 
 .mini-event-bar {
@@ -820,7 +830,12 @@ h2 {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+
+.support-faq-head lightning-input {
+  flex: 1 1 220px;
+  max-width: 280px;
 }
 
 .support-faq-label {
@@ -948,6 +963,7 @@ h2 {
   padding: 18px 32px;
   border-top: 1px solid var(--cm-border, #e5e7eb);
   background: var(--cm-bg, #f6f7f9);
+  border-radius: 0 0 15px 15px;
 }
 
 /* ─── Success screen ─────────────────────────────────────────────────────── */

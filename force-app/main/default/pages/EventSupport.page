@@ -382,6 +382,7 @@
         input[type="text"],
         input[type="email"],
         input[type="tel"],
+        input[type="search"],
         select,
         textarea {
           width: 100%;
@@ -508,8 +509,32 @@
         .faq-search-wrap {
           padding: 18px 32px 0;
         }
+        .faq-search-box {
+          position: relative;
+        }
+        .faq-search-icon {
+          position: absolute;
+          left: 12px;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 16px;
+          height: 16px;
+          color: var(--cm-muted-fg);
+          pointer-events: none;
+        }
+        #faq-search {
+          padding: 10px 14px 10px 38px;
+          border-radius: 8px;
+          transition:
+            border-color 150ms ease,
+            box-shadow 150ms ease;
+        }
+        #faq-search::placeholder {
+          color: var(--cm-muted-fg);
+          opacity: 0.85;
+        }
         .faq-list {
-          padding: 16px 32px 26px;
+          padding: 14px 32px 26px;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -518,16 +543,46 @@
           border: 1px solid var(--cm-border);
           border-radius: 10px;
           background: var(--cm-surface);
-          padding: 12px 16px;
+          padding: 0;
+          transition:
+            border-color 150ms ease,
+            background-color 150ms ease;
+        }
+        .faq-item:hover,
+        .faq-item[open] {
+          border-color: var(--cm-primary);
         }
         .faq-item summary {
+          list-style: none;
           cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 13px 16px;
           font-size: 14px;
           font-weight: 600;
           color: var(--cm-primary);
+          line-height: 1.45;
+        }
+        .faq-item summary::-webkit-details-marker {
+          display: none;
+        }
+        .faq-item summary::after {
+          content: "";
+          flex-shrink: 0;
+          width: 8px;
+          height: 8px;
+          border-right: 2px solid currentColor;
+          border-bottom: 2px solid currentColor;
+          transform: rotate(45deg);
+          transition: transform 150ms ease;
+        }
+        .faq-item[open] summary::after {
+          transform: rotate(-135deg);
         }
         .faq-answer {
-          margin-top: 10px;
+          padding: 0 16px 14px;
           font-size: 14px;
           color: var(--cm-muted-fg);
           line-height: 1.6;
@@ -551,8 +606,11 @@
           }
           form,
           .card-header,
+          .faq-search-wrap,
+          .faq-list,
           .success-panel {
-            padding: 22px 20px;
+            padding-left: 20px;
+            padding-right: 20px;
           }
         }
       </style>
@@ -625,12 +683,28 @@
             </p>
           </div>
           <div class="faq-search-wrap">
-            <input
-              id="faq-search"
-              type="search"
-              placeholder="Search FAQs (QR pass, refund, VIP, waitlist...)"
-              oninput="renderFaqAccordion(this.value)"
-            />
+            <div class="faq-search-box">
+              <svg
+                class="faq-search-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                id="faq-search"
+                type="search"
+                aria-label="Search Frequently Asked Questions"
+                placeholder="Search FAQs (QR pass, refund, VIP, waitlist...)"
+                oninput="renderFaqAccordion(this.value)"
+              />
+            </div>
           </div>
           <div id="faq-list" class="faq-list"></div>
           <p id="faq-empty" class="faq-empty" style="padding: 0 32px 24px">
