@@ -82,12 +82,14 @@
             if (params.get("submitted") === "1") {
               var formPanel = document.getElementById("support-form-panel");
               var faqPanel = document.getElementById("faq-panel");
+              var supportLayout = document.getElementById("support-layout");
               var thankYouPanel = document.getElementById(
                 "support-success-panel"
               );
               if (formPanel && thankYouPanel) {
                 formPanel.style.display = "none";
                 if (faqPanel) faqPanel.style.display = "none";
+                if (supportLayout) supportLayout.classList.add("is-submitted");
                 thankYouPanel.style.display = "block";
               }
             }
@@ -325,19 +327,31 @@
           color: var(--cm-primary);
         }
         .page-wrap {
-          padding: 36px 16px 56px;
+          padding: 32px 24px 56px;
+        }
+        .support-layout {
+          max-width: 960px;
+          margin: 0 auto;
+          display: grid;
+          grid-template-columns: 0.92fr 1.08fr;
+          gap: 24px;
+          align-items: start;
+        }
+        .support-layout.is-submitted {
+          grid-template-columns: minmax(0, 640px);
+          justify-content: center;
         }
         .card {
-          max-width: 640px;
+          width: 100%;
           margin: 0 auto;
           background: var(--cm-card);
           border: 1px solid var(--cm-border);
-          border-radius: 12px;
+          border-radius: 14px;
           box-shadow: var(--cm-shadow-sm);
           overflow: hidden;
         }
         .card-header {
-          padding: 28px 32px 22px;
+          padding: 24px 28px 20px;
           border-bottom: 1px solid var(--cm-border-subtle);
         }
         .eyebrow {
@@ -360,16 +374,18 @@
             BlinkMacSystemFont,
             "Segoe UI",
             sans-serif;
-          font-size: 24px;
+          font-size: 22px;
           font-weight: 700;
+          letter-spacing: -0.015em;
         }
         .card-header p {
           margin: 0;
-          font-size: 15px;
+          font-size: 14px;
+          line-height: 1.55;
           color: var(--cm-muted-fg);
         }
         form {
-          padding: 26px 32px 32px;
+          padding: 24px 28px 28px;
         }
         .grid {
           display: grid;
@@ -377,7 +393,7 @@
           gap: 16px;
         }
         .field {
-          margin-bottom: 4px;
+          margin-bottom: 2px;
         }
         .field.full {
           grid-column: 1 / -1;
@@ -399,12 +415,32 @@
         textarea {
           width: 100%;
           padding: 10px 12px;
-          background: var(--cm-card);
+          background: var(--cm-surface);
           color: var(--cm-fg);
           border: 1px solid var(--cm-input);
-          border-radius: 6px;
+          border-radius: 8px;
           font-size: 14px;
           font-family: inherit;
+          transition:
+            border-color 150ms ease,
+            box-shadow 150ms ease;
+        }
+        input[type="text"],
+        input[type="email"],
+        input[type="tel"],
+        input[type="search"],
+        select {
+          height: 42px;
+        }
+        select {
+          appearance: none;
+          -webkit-appearance: none;
+          padding-right: 38px;
+          cursor: pointer;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 12px center;
+          background-size: 16px 16px;
         }
         input:focus,
         select:focus,
@@ -516,11 +552,24 @@
           text-decoration: underline;
         }
         .faq-card {
-          margin-bottom: 24px;
+          position: sticky;
+          top: 24px;
+        }
+        .sla-note {
+          margin: 0 28px 24px;
+          padding: 11px 14px;
+          border-radius: 10px;
+          background: var(--cm-accent);
+          color: var(--cm-accent-fg);
+          font-size: 13px;
+          font-weight: 600;
+          display: flex;
+          align-items: center;
+          gap: 8px;
         }
         .hub-tabs {
-          max-width: 640px;
-          margin: 0 auto 18px;
+          max-width: 480px;
+          margin: 0 auto 24px;
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 8px;
@@ -551,7 +600,7 @@
           color: var(--cm-primary-fg);
         }
         .faq-search-wrap {
-          padding: 18px 32px 0;
+          padding: 18px 28px 0;
         }
         .faq-search-box {
           position: relative;
@@ -569,16 +618,13 @@
         #faq-search {
           padding: 10px 14px 10px 38px;
           border-radius: 8px;
-          transition:
-            border-color 150ms ease,
-            box-shadow 150ms ease;
         }
         #faq-search::placeholder {
           color: var(--cm-muted-fg);
           opacity: 0.85;
         }
         .faq-list {
-          padding: 14px 32px 26px;
+          padding: 14px 28px 20px;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -644,7 +690,19 @@
           color: var(--cm-muted-fg);
           margin: 0;
         }
+        @media (max-width: 880px) {
+          .support-layout {
+            grid-template-columns: 1fr;
+            max-width: 640px;
+          }
+          .faq-card {
+            position: static;
+          }
+        }
         @media (max-width: 560px) {
+          .page-wrap {
+            padding: 24px 14px 44px;
+          }
           .grid {
             grid-template-columns: 1fr;
           }
@@ -655,6 +713,9 @@
           .success-panel {
             padding-left: 20px;
             padding-right: 20px;
+          }
+          .sla-note {
+            margin: 0 20px 20px;
           }
         }
       </style>
@@ -735,247 +796,251 @@
           </a>
         </nav>
 
-        <div id="faq-panel" class="card faq-card">
-          <div class="card-header">
-            <span class="eyebrow">Self-Service Knowledge</span>
-            <h1>Frequently Asked Questions</h1>
-            <p>
-              Quick answers on QR entry passes, VIP approvals, Razorpay refunds,
-              and waitlist alerts. Still stuck? Open a ticket below.
-            </p>
-          </div>
-          <div class="faq-search-wrap">
-            <div class="faq-search-box">
-              <svg
-                class="faq-search-icon"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <input
-                id="faq-search"
-                type="search"
-                aria-label="Search Frequently Asked Questions"
-                placeholder="Search FAQs (QR pass, refund, VIP, waitlist...)"
-                oninput="renderFaqAccordion(this.value)"
-              />
-            </div>
-          </div>
-          <div id="faq-list" class="faq-list"></div>
-          <p id="faq-empty" class="faq-empty" style="padding: 0 32px 24px">
-            No matching FAQ found. Use the support form below and our team will
-            help right away.
-          </p>
-        </div>
-
-        <div class="card">
-          <div id="support-form-panel">
+        <div id="support-layout" class="support-layout">
+          <div id="faq-panel" class="card faq-card">
             <div class="card-header">
-              <span class="eyebrow">Attendee Support (Web-to-Case)</span>
-              <h1>Raise a Support Ticket</h1>
+              <span class="eyebrow">Help Center</span>
+              <h1>Frequently Asked Questions</h1>
               <p>
-                Need help with a Razorpay payment, refund, QR entry pass, or
-                registration change? Our support queues route your ticket
-                automatically.
+                Instant answers on QR entry passes, VIP approvals, Razorpay
+                refunds, and waitlist alerts.
               </p>
             </div>
-
-            <form
-              action="https://webto.salesforce.com/servlet/servlet.WebToCase?encoding=UTF-8&amp;orgId=00Dd200000tNhnl"
-              method="POST"
-              onsubmit="return validateSupportForm(event);"
-            >
-              <input
-                type="hidden"
-                name="captcha_settings"
-                value='{"keyname":"D","fallback":"true","orgId":"00Dd200000tNhnl","ts":""}'
-              />
-              <input type="hidden" name="orgid" value="00Dd200000tNhnl" />
-              <input
-                id="cm-ret-url"
-                type="hidden"
-                name="retURL"
-                value="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport?submitted=1"
-              />
-
-              <div class="grid">
-                <div class="field">
-                  <label for="name">Full Name <span class="req">*</span></label>
-                  <input
-                    id="name"
-                    maxlength="80"
-                    name="name"
-                    type="text"
-                    required="required"
-                    placeholder="Jane Doe"
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="email">Email <span class="req">*</span></label>
-                  <input
-                    id="email"
-                    maxlength="80"
-                    name="email"
-                    type="email"
-                    required="required"
-                    placeholder="jane@company.com"
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="phone">Phone</label>
-                  <input
-                    id="phone"
-                    maxlength="40"
-                    name="phone"
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="00Nd200002CvJHU"
-                    >Booking Reference (if any)</label
-                  >
-                  <input
-                    id="00Nd200002CvJHU"
-                    maxlength="40"
-                    name="00Nd200002CvJHU"
-                    type="text"
-                    placeholder="e.g. BOOK-0031"
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="00Nd200002CvJHV"
-                    >Support Category <span class="req">*</span></label
-                  >
-                  <select
-                    id="00Nd200002CvJHV"
-                    name="00Nd200002CvJHV"
-                    required="required"
-                  >
-                    <option value="Payment / Refund">Payment / Refund</option>
-                    <option value="QR Pass / Technical">
-                      QR Pass / Technical
-                    </option>
-                    <option value="Registration / VIP">
-                      Registration / VIP
-                    </option>
-                    <option value="General Inquiry">General Inquiry</option>
-                  </select>
-                </div>
-
-                <div class="field">
-                  <label for="priority">Urgency</label>
-                  <select id="priority" name="priority">
-                    <option value="Medium">Medium (Standard SLA)</option>
-                    <option value="High">High (Payment / Event Today)</option>
-                    <option value="Low">Low (General Question)</option>
-                  </select>
-                </div>
-
-                <div class="field full">
-                  <label for="subject"
-                    >Subject <span class="req">*</span></label
-                  >
-                  <input
-                    id="subject"
-                    maxlength="255"
-                    name="subject"
-                    type="text"
-                    required="required"
-                    placeholder="e.g. Did not receive QR pass for BOOK-0031"
-                  />
-                </div>
-
-                <div class="field full">
-                  <label for="description"
-                    >Details <span class="req">*</span></label
-                  >
-                  <textarea
-                    id="description"
-                    name="description"
-                    required="required"
-                    placeholder="Describe what happened, including any transaction ID or event name..."
-                  ></textarea>
-                </div>
-              </div>
-
-              <div class="captcha-wrap">
-                <div
-                  id="cm-recaptcha-widget"
-                  class="g-recaptcha"
-                  data-sitekey="6LeIrEAuAAAAAKRZvUY7aNejdOCdqYCQuaxZUHk2"
-                ></div>
-              </div>
-
-              <div id="captcha-error" class="error-banner" role="alert">
-                Please complete the "I'm not a robot" CAPTCHA verification
-                before submitting.
-              </div>
-
-              <button type="submit" class="submit-btn">
-                Submit Support Ticket
-              </button>
-
-              <p class="portal-link">
-                Planning a group booking or sponsorship instead?
-                <a
-                  href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry"
-                  >Submit a Sales Inquiry &#8594;</a
+            <div class="faq-search-wrap">
+              <div class="faq-search-box">
+                <svg
+                  class="faq-search-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
                 >
-              </p>
-            </form>
-          </div>
-
-          <div
-            id="support-success-panel"
-            class="success-panel"
-            role="status"
-            aria-live="polite"
-          >
-            <div class="success-icon" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input
+                  id="faq-search"
+                  type="search"
+                  aria-label="Search Frequently Asked Questions"
+                  placeholder="Search FAQs (QR pass, refund, VIP, waitlist...)"
+                  oninput="renderFaqAccordion(this.value)"
+                />
+              </div>
+            </div>
+            <div id="faq-list" class="faq-list"></div>
+            <p id="faq-empty" class="faq-empty" style="padding: 0 28px 18px">
+              No matching FAQ found. Submit your question in the support form
+              and our team will assist you.
+            </p>
+            <div class="sla-note">
               <svg
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
-                width="24"
-                height="24"
                 fill="none"
                 stroke="currentColor"
                 stroke-width="2.2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
+                aria-hidden="true"
               >
-                <path d="M20 6 9 17l-5-5"></path>
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
               </svg>
+              <span>Typical first response under 60 minutes</span>
             </div>
-            <h2>Support ticket created</h2>
-            <p>
-              Your case has been routed to the CloudMeet support team and our
-              SLA response timer has started.
-            </p>
-            <div class="success-actions">
-              <a
-                href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events"
-                class="primary-link-btn"
+          </div>
+
+          <div class="card">
+            <div id="support-form-panel">
+              <div class="card-header">
+                <span class="eyebrow">Attendee Support</span>
+                <h1>Submit a Support Request</h1>
+                <p>
+                  Having trouble with a payment, refund, QR entry pass, or
+                  booking? Tell us what happened and our team will help right
+                  away.
+                </p>
+              </div>
+
+              <form
+                action="https://webto.salesforce.com/servlet/servlet.WebToCase?encoding=UTF-8&amp;orgId=00Dd200000tNhnl"
+                method="POST"
+                onsubmit="return validateSupportForm(event);"
               >
-                Return to Event Portal
-              </a>
-              <a
-                id="cm-another-ticket"
-                href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport"
-                class="secondary-link"
-              >
-                Submit another ticket
-              </a>
+                <input
+                  type="hidden"
+                  name="captcha_settings"
+                  value='{"keyname":"D","fallback":"true","orgId":"00Dd200000tNhnl","ts":""}'
+                />
+                <input type="hidden" name="orgid" value="00Dd200000tNhnl" />
+                <input
+                  id="cm-ret-url"
+                  type="hidden"
+                  name="retURL"
+                  value="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport?submitted=1"
+                />
+
+                <div class="grid">
+                  <div class="field">
+                    <label for="name"
+                      >Full Name <span class="req">*</span></label
+                    >
+                    <input
+                      id="name"
+                      maxlength="80"
+                      name="name"
+                      type="text"
+                      required="required"
+                      placeholder="Jane Doe"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="email">Email <span class="req">*</span></label>
+                    <input
+                      id="email"
+                      maxlength="80"
+                      name="email"
+                      type="email"
+                      required="required"
+                      placeholder="jane@company.com"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="phone">Phone</label>
+                    <input
+                      id="phone"
+                      maxlength="40"
+                      name="phone"
+                      type="tel"
+                      placeholder="+91 98765 43210"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label for="00Nd200002CvJHU"
+                      >Booking Reference (optional)</label
+                    >
+                    <input
+                      id="00Nd200002CvJHU"
+                      maxlength="40"
+                      name="00Nd200002CvJHU"
+                      type="text"
+                      placeholder="e.g. BOOK-0031"
+                    />
+                  </div>
+
+                  <div class="field full">
+                    <label for="00Nd200002CvJHV"
+                      >Support Category <span class="req">*</span></label
+                    >
+                    <select
+                      id="00Nd200002CvJHV"
+                      name="00Nd200002CvJHV"
+                      required="required"
+                    >
+                      <option value="Payment / Refund">Payment / Refund</option>
+                      <option value="QR Pass / Technical">
+                        QR Pass / Technical
+                      </option>
+                      <option value="Registration / VIP">
+                        Registration / VIP
+                      </option>
+                      <option value="General Inquiry">General Inquiry</option>
+                    </select>
+                  </div>
+
+                  <div class="field full">
+                    <label for="subject"
+                      >Subject <span class="req">*</span></label
+                    >
+                    <input
+                      id="subject"
+                      maxlength="255"
+                      name="subject"
+                      type="text"
+                      required="required"
+                      placeholder="e.g. Did not receive QR pass for BOOK-0031"
+                    />
+                  </div>
+
+                  <div class="field full">
+                    <label for="description"
+                      >Details <span class="req">*</span></label
+                    >
+                    <textarea
+                      id="description"
+                      name="description"
+                      required="required"
+                      placeholder="Describe what happened, including any transaction ID or event name..."
+                    ></textarea>
+                  </div>
+                </div>
+
+                <div class="captcha-wrap">
+                  <div
+                    id="cm-recaptcha-widget"
+                    class="g-recaptcha"
+                    data-sitekey="6LeIrEAuAAAAAKRZvUY7aNejdOCdqYCQuaxZUHk2"
+                  ></div>
+                </div>
+
+                <div id="captcha-error" class="error-banner" role="alert">
+                  Please complete the "I'm not a robot" CAPTCHA verification
+                  before submitting.
+                </div>
+
+                <button type="submit" class="submit-btn">
+                  Submit Support Ticket
+                </button>
+              </form>
+            </div>
+
+            <div
+              id="support-success-panel"
+              class="success-panel"
+              role="status"
+              aria-live="polite"
+            >
+              <div class="success-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="24"
+                  height="24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M20 6 9 17l-5-5"></path>
+                </svg>
+              </div>
+              <h2>Support request received</h2>
+              <p>
+                Thank you for reaching out. Your ticket has been logged with our
+                support team and a confirmation email is on its way.
+              </p>
+              <div class="success-actions">
+                <a
+                  href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/events"
+                  class="primary-link-btn"
+                >
+                  Return to Event Portal
+                </a>
+                <a
+                  id="cm-another-ticket"
+                  href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport"
+                  class="secondary-link"
+                >
+                  Submit another ticket
+                </a>
+              </div>
             </div>
           </div>
         </div>

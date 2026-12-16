@@ -312,8 +312,8 @@
           padding: 36px 16px 56px;
         }
         .hub-tabs {
-          max-width: 640px;
-          margin: 0 auto 18px;
+          max-width: 480px;
+          margin: 0 auto 24px;
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 8px;
