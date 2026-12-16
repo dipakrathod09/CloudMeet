@@ -1,46 +1,88 @@
 <template>
-    <footer class="cm-footer">
-        <div class="cm-footer-inner">
-            <div class="cm-footer-brand">
-                <div class="cm-footer-logo-row">
-                    <svg class="cm-footer-logo-svg" viewBox="0 0 48 40" fill="none" aria-hidden="true">
-                        <path d="M13.5 31H10.5C5.6 31 2.5 27.4 2.5 23C2.5 19 5.3 15.7 9.4 15C10.7 8.4 16.5 4 23.5 4C30.8 4 36.8 9 37.9 16C42.3 16.6 45.5 20.1 45.5 24.3C45.5 28.3 42.3 31 37.5 31H34.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path>
-                        <path d="M20 14.2V17.4M28 14.2V17.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"></path>
-                        <rect x="16" y="17.2" width="16" height="16.8" rx="3" stroke="currentColor" stroke-width="2.6"></rect>
-                        <path d="M16 21.8H32" stroke="currentColor" stroke-width="2.6"></path>
-                        <circle cx="19.8" cy="25.6" r="1.25" fill="currentColor"></circle>
-                        <circle cx="24" cy="25.6" r="1.25" fill="currentColor"></circle>
-                        <circle cx="28.2" cy="25.6" r="1.25" fill="currentColor"></circle>
-                        <circle cx="19.8" cy="29.8" r="1.25" fill="currentColor"></circle>
-                        <circle cx="24" cy="29.8" r="1.25" fill="currentColor"></circle>
-                        <circle cx="28.2" cy="29.8" r="1.25" fill="currentColor"></circle>
-                    </svg>
-                    <span class="cm-footer-wordmark"><span class="cm-word-cloud">Cloud</span><span class="cm-word-meet">Meet</span></span>
-                </div>
-                <p class="cm-footer-tagline">Discover. Register. Connect.</p>
-                <p class="cm-footer-desc">
-                    Calm, modern event discovery, registration, and instant pass delivery built on Salesforce.
-                </p>
-            </div>
-
-            <div class="cm-footer-cols">
-                <div class="cm-footer-col">
-                    <h4>Platform</h4>
-                    <a href="#events-top" data-target="events" onclick={handleNavClick}>Explore Events</a>
-                    <a href="#track-registration" data-target="track" onclick={handleNavClick}>Track Registration</a>
-                </div>
-                <div class="cm-footer-col">
-                    <h4>Support</h4>
-                    <a href={inquiryUrl} target="_blank" rel="noopener noreferrer">
-                        Group &amp; General Inquiries
-                    </a>
-                </div>
-            </div>
+  <footer class="cm-footer">
+    <div class="cm-footer-inner">
+      <div class="cm-footer-brand">
+        <div class="cm-footer-logo-row">
+          <svg
+            class="cm-footer-logo-svg"
+            viewBox="0 0 48 40"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M13.5 31H10.5C5.6 31 2.5 27.4 2.5 23C2.5 19 5.3 15.7 9.4 15C10.7 8.4 16.5 4 23.5 4C30.8 4 36.8 9 37.9 16C42.3 16.6 45.5 20.1 45.5 24.3C45.5 28.3 42.3 31 37.5 31H34.5"
+              stroke="currentColor"
+              stroke-width="3.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ></path>
+            <path
+              d="M20 14.2V17.4M28 14.2V17.4"
+              stroke="currentColor"
+              stroke-width="2.6"
+              stroke-linecap="round"
+            ></path>
+            <rect
+              x="16"
+              y="17.2"
+              width="16"
+              height="16.8"
+              rx="3"
+              stroke="currentColor"
+              stroke-width="2.6"
+            ></rect>
+            <path
+              d="M16 21.8H32"
+              stroke="currentColor"
+              stroke-width="2.6"
+            ></path>
+            <circle cx="19.8" cy="25.6" r="1.25" fill="currentColor"></circle>
+            <circle cx="24" cy="25.6" r="1.25" fill="currentColor"></circle>
+            <circle cx="28.2" cy="25.6" r="1.25" fill="currentColor"></circle>
+            <circle cx="19.8" cy="29.8" r="1.25" fill="currentColor"></circle>
+            <circle cx="24" cy="29.8" r="1.25" fill="currentColor"></circle>
+            <circle cx="28.2" cy="29.8" r="1.25" fill="currentColor"></circle>
+          </svg>
+          <span class="cm-footer-wordmark"
+            ><span class="cm-word-cloud">Cloud</span
+            ><span class="cm-word-meet">Meet</span></span
+          >
         </div>
+        <p class="cm-footer-tagline">Discover. Register. Connect.</p>
+        <p class="cm-footer-desc">
+          Calm, modern event discovery, registration, and instant pass delivery
+          built on Salesforce.
+        </p>
+      </div>
 
-        <div class="cm-footer-bottom">
-            <span>&copy; {currentYear} CloudMeet. All rights reserved.</span>
-            <span>Built on Salesforce</span>
+      <div class="cm-footer-cols">
+        <div class="cm-footer-col">
+          <h4>Platform</h4>
+          <a href="#events-top" data-target="events" onclick={handleNavClick}
+            >Explore Events</a
+          >
+          <a
+            href="#track-registration"
+            data-target="track"
+            onclick={handleNavClick}
+            >Track Registration</a
+          >
         </div>
-    </footer>
+        <div class="cm-footer-col">
+          <h4>Support</h4>
+          <a href={supportUrl} target="_blank" rel="noopener noreferrer">
+            Support &amp; FAQs (Tickets)
+          </a>
+          <a href={inquiryUrl} target="_blank" rel="noopener noreferrer">
+            Group &amp; Sponsorship Inquiries
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="cm-footer-bottom">
+      <span>&copy; {currentYear} CloudMeet. All rights reserved.</span>
+      <span>Built on Salesforce</span>
+    </div>
+  </footer>
 </template>

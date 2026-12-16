@@ -42,8 +42,14 @@ describe("c-cm-footer", () => {
     document.body.appendChild(element);
     await flushMicrotasks();
 
+    const supportLink = element.shadowRoot.querySelector(
+      'a[href*="EventSupport"]'
+    );
     const inquiryLink = element.shadowRoot.querySelector(
       'a[href*="EventInquiry"]'
+    );
+    expect(supportLink.getAttribute("href")).toBe(
+      "/eventsvforcesite/apex/EventSupport?theme=light"
     );
     expect(inquiryLink.getAttribute("href")).toBe(
       "/eventsvforcesite/apex/EventInquiry?theme=light"
@@ -56,6 +62,9 @@ describe("c-cm-footer", () => {
     );
     await flushMicrotasks();
 
+    expect(supportLink.getAttribute("href")).toBe(
+      "/eventsvforcesite/apex/EventSupport?theme=dark"
+    );
     expect(inquiryLink.getAttribute("href")).toBe(
       "/eventsvforcesite/apex/EventInquiry?theme=dark"
     );

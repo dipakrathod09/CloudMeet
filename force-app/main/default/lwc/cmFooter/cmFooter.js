@@ -40,6 +40,10 @@ export default class CmFooter extends LightningElement {
     return new Date().getFullYear();
   }
 
+  get supportUrl() {
+    return `/eventsvforcesite/apex/EventSupport?theme=${this.resolvedTheme}`;
+  }
+
   get inquiryUrl() {
     return `/eventsvforcesite/apex/EventInquiry?theme=${this.resolvedTheme}`;
   }

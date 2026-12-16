@@ -33,7 +33,7 @@ describe("c-cm-header", () => {
     jest.clearAllMocks();
   });
 
-  it("updates theme state, localStorage, and Contact Us ?theme= link when toggling Dark and Light", async () => {
+  it("updates theme state, localStorage, and support/inquiry ?theme= links when toggling Dark and Light", async () => {
     const element = createElement("c-cm-header", {
       is: CmHeader
     });
@@ -57,10 +57,16 @@ describe("c-cm-header", () => {
       preference: "dark"
     });
 
-    const contactLinkDark = element.shadowRoot.querySelector(
+    const supportLink = element.shadowRoot.querySelector(
+      'nav.cm-nav a[href*="EventSupport"]'
+    );
+    const inquiryLink = element.shadowRoot.querySelector(
       'nav.cm-nav a[href*="EventInquiry"]'
     );
-    expect(contactLinkDark.getAttribute("href")).toBe(
+    expect(supportLink.getAttribute("href")).toBe(
+      "/eventsvforcesite/apex/EventSupport?theme=dark"
+    );
+    expect(inquiryLink.getAttribute("href")).toBe(
       "/eventsvforcesite/apex/EventInquiry?theme=dark"
     );
 
@@ -71,7 +77,10 @@ describe("c-cm-header", () => {
     await flushMicrotasks();
 
     expect(document.documentElement.dataset.cmTheme).toBe("light");
-    expect(contactLinkDark.getAttribute("href")).toBe(
+    expect(supportLink.getAttribute("href")).toBe(
+      "/eventsvforcesite/apex/EventSupport?theme=light"
+    );
+    expect(inquiryLink.getAttribute("href")).toBe(
       "/eventsvforcesite/apex/EventInquiry?theme=light"
     );
 

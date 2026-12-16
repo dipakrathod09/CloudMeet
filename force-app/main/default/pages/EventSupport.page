@@ -65,6 +65,18 @@
                   "https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport?theme=" +
                   encodeURIComponent(urlTheme);
               }
+              var tabSupport = document.getElementById("cm-tab-support");
+              if (tabSupport) {
+                tabSupport.href =
+                  "https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport?theme=" +
+                  encodeURIComponent(urlTheme);
+              }
+              var tabInquiry = document.getElementById("cm-tab-inquiry");
+              if (tabInquiry) {
+                tabInquiry.href =
+                  "https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry?theme=" +
+                  encodeURIComponent(urlTheme);
+              }
             }
 
             if (params.get("submitted") === "1") {
@@ -506,6 +518,38 @@
         .faq-card {
           margin-bottom: 24px;
         }
+        .hub-tabs {
+          max-width: 640px;
+          margin: 0 auto 18px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+          padding: 6px;
+          background: var(--cm-card);
+          border: 1px solid var(--cm-border);
+          border-radius: 12px;
+        }
+        .hub-tab {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          padding: 10px 14px;
+          border-radius: 8px;
+          font-size: 14px;
+          font-weight: 600;
+          text-decoration: none;
+          color: var(--cm-muted-fg);
+          transition:
+            background-color 150ms ease,
+            color 150ms ease;
+        }
+        .hub-tab:hover {
+          color: var(--cm-fg);
+        }
+        .hub-tab.active {
+          background: var(--cm-primary);
+          color: var(--cm-primary-fg);
+        }
         .faq-search-wrap {
           padding: 18px 32px 0;
         }
@@ -673,6 +717,24 @@
       </header>
 
       <main class="page-wrap">
+        <nav class="hub-tabs" aria-label="Help Center Switcher">
+          <a
+            id="cm-tab-support"
+            href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventSupport"
+            class="hub-tab active"
+            aria-current="page"
+          >
+            Support &amp; FAQs
+          </a>
+          <a
+            id="cm-tab-inquiry"
+            href="https://playful-bear-1u1sup-dev-ed.trailblaze.my.site.com/eventsvforcesite/apex/EventInquiry"
+            class="hub-tab"
+          >
+            Group / Sales Inquiry
+          </a>
+        </nav>
+
         <div id="faq-panel" class="card faq-card">
           <div class="card-header">
             <span class="eyebrow">Self-Service Knowledge</span>

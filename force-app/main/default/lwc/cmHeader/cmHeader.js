@@ -79,6 +79,9 @@ export default class CmHeader extends LightningElement {
   get isSystem() {
     return this.themePref === "system";
   }
+  get supportUrl() {
+    return `/eventsvforcesite/apex/EventSupport?theme=${this.resolvedTheme}`;
+  }
   get inquiryUrl() {
     return `/eventsvforcesite/apex/EventInquiry?theme=${this.resolvedTheme}`;
   }
