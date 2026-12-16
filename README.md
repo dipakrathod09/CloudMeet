@@ -45,6 +45,38 @@ Built with **semantic CSS design tokens** (`--cm-*`), self-hosted **Manrope**, *
 | **Check-In & Analytics**    | `Opportunity.Checked_In__c`, `Checked_In_At__c`                 | `eventCheckIn`, `eventAnalyticsDashboard`, `EventCheckInService`, `EventAnalyticsService`                                                                                     |
 | **Service Cloud & Support** | `Case`, `Entitlement`, Omni-Channel, `Knowledge__kav`           | `CloudMeet_Service_Console`, `EventSupport.page` (FAQs + Web-to-Case), `CaseSupportService`, `CaseHandler`, `caseKnowledgeSidebar`, Queues, Escalations, Reports & Dashboards |
 
+```mermaid
+flowchart TD
+    Visitor["Portal Visitor (Guest or Logged-In User)"] --> Wizard["LWC: registrationWizard + cmHeader + cmFooter"]
+    Visitor --> SupportVF["VF: EventSupport.page (Knowledge FAQs + Web-to-Case)"]
+    Wizard --> CaptchaFrame["VF Iframe: RecaptchaWidget.page"]
+    Wizard --> CheckoutFrame["VF Iframe: RazorpayCheckout.page"]
+    Wizard --> Controller["Apex: EventController & CaseSupportService"]
+    Controller --> Service["Apex: PublicRegistrationService (without sharing)"]
+    CaptchaFrame -->|postMessage token| Wizard
+    Service -->|Verify token| Recaptcha["RecaptchaService -> Google siteverify"]
+    Service -->|Lock Event Row FOR UPDATE| Product["Product2 (Event) + PricebookEntry"]
+    Service -->|Free / Approved| OppFlow["Lead -> Contact + Opportunity + OLI + OCR"]
+    Service -->|Paid Order| OrdersAPI["RazorpayService -> Razorpay_API (/v1/orders)"]
+    OrdersAPI --> CheckoutFrame
+    CheckoutFrame -->|PAYMENT_SUCCESS| Confirm["confirmOrderPayment -> fetchPayment -> settleConfirmedPayment"]
+    RazorpayWH["RazorpayWebhookResource (/services/apexrest/razorpay/webhook)"] --> Confirm
+    Service -->|Booking / VIP / Refund Emails| Dispatcher["PublicRegistrationService.dispatchEmails -> Gmail Email Relay"]
+    SupportVF --> CaseRules["Case Assignment + Entitlement (CloudMeet_Event_SLA)"]
+    Wizard -->|Need Help? + FAQs| CaseSvc["CaseSupportService (createSupportCase / searchPublicFaqs)"]
+    CaseSvc --> CaseRules
+    CaseRules --> Omni["Omni-Channel Queues (Payment / Technical / Registration)"]
+    Omni --> Console["CloudMeet Service Console (caseKnowledgeSidebar + Resend QR Pass)"]
+    CaseRules --> CaseMail["Flow: Case_Attendee_Email_Notification (Received / Resolved)"]
+```
+
+### Key Technical Decisions
+
+- **In-Page Razorpay Orders Modal (`RazorpayCheckout.page`) over Payment Links:** Runs Razorpay `checkout.js` cleanly outside Lightning Web Security (LWS) in an isolated iframe, avoids test-mode payment-link quotas, eliminates external redirect round-trips, and backs VIP approved Leads with HMAC-SHA256 signed `?checkoutLeadId=` checkout URLs.
+- **Concurrency Safety (`FOR UPDATE` + Auto-Refund):** `PublicRegistrationService` locks the `Product2` event row during settlement; if concurrent buyers claim the last seat mid-checkout, `settleConfirmedPayment` rolls back seat allocation, waitlists the buyer, and triggers `RefundPaymentQueueable` automatically.
+- **Enterprise Case Isolation (`Private` OWD + Role Hierarchy):** Setting `Case` OWD to `Private` (`DefaultCaseAccess = None`) with `Share_Non_Payment_Cases_With_Service_Agent` keeps financial `Payment / Refund` tickets restricted to `CloudMeet_Admin` while giving `Service_and_Approval_Agent` full access to `Technical Support` and `Registration Support` queues.
+- **Resilient Email Delivery:** Outbound booking, VIP, QR pass, refund, and Case notification emails route through verified `OrgWideEmailAddress` + Gmail SMTP Email Relay (`smtp.gmail.com:587`) with fault paths on Flows so transient mail errors never roll back bookings or support tickets.
+
 ---
 
 ## Core Features
