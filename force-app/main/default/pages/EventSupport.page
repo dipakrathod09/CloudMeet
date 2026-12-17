@@ -556,7 +556,7 @@
           top: 24px;
         }
         .sla-note {
-          margin: 0 28px 24px;
+          margin: 0 28px 12px;
           padding: 11px 14px;
           border-radius: 10px;
           background: var(--cm-accent);
@@ -566,6 +566,19 @@
           display: flex;
           align-items: center;
           gap: 8px;
+        }
+        .email-note {
+          margin: 0 28px 24px;
+          font-size: 13px;
+          color: var(--cm-muted-fg);
+        }
+        .email-note a {
+          color: var(--cm-primary);
+          font-weight: 600;
+          text-decoration: none;
+        }
+        .email-note a:hover {
+          text-decoration: underline;
         }
         .hub-tabs {
           max-width: 480px;
@@ -715,6 +728,9 @@
             padding-right: 20px;
           }
           .sla-note {
+            margin: 0 20px 12px;
+          }
+          .email-note {
             margin: 0 20px 20px;
           }
         }
@@ -852,6 +868,12 @@
               </svg>
               <span>Typical first response under 60 minutes</span>
             </div>
+            <p class="email-note">
+              Prefer email? Reach us at
+              <a href="mailto:cloudmeet2006@gmail.com"
+                >cloudmeet2006@gmail.com</a
+              >
+            </p>
           </div>
 
           <div class="card">

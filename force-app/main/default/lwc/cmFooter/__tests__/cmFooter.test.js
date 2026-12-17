@@ -69,6 +69,11 @@ describe("c-cm-footer", () => {
       "/eventsvforcesite/apex/EventInquiry?theme=dark"
     );
 
+    const mailLink = element.shadowRoot.querySelector('a[href^="mailto:"]');
+    expect(mailLink.getAttribute("href")).toBe(
+      "mailto:cloudmeet2006@gmail.com"
+    );
+
     const exploreLink = element.shadowRoot.querySelector(
       'a[data-target="events"]'
     );
